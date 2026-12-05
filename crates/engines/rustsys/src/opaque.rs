@@ -434,7 +434,24 @@ pub(crate) fn validate_interfaces(
         let mut tied = FxHashSet::default();
         for opaque in &instance.ports {
             let port = ports[opaque.cut.as_str()];
-            let direction = if port.input {
+            let direction = if opaque.inout {
+                let boundary = design
+                    .ports
+                    .iter()
+                    .filter(|p| design.inout_ports.contains(&p.name));
+                let direct = if opaque.range.is_none() {
+                    boundary.clone().any(|p| p.bits.contains(&port.bits[0]))
+                } else {
+                    boundary.clone().any(|p| p.bits == port.bits && !p.scalar)
+                };
+                if !direct {
+                    return Err(reject(format!(
+                        "{}.{} requires a direct top-level inout net or matching full bus",
+                        instance.cell, opaque.name
+                    )));
+                }
+                Direction::Inout
+            } else if port.input {
                 Direction::Output
             } else {
                 Direction::Input
@@ -473,8 +490,14 @@ pub(crate) fn validate_interfaces(
                 let bus = model.buses.iter().find(|b| b.name == opaque.name);
                 match bus {
                     Some(b) if b.pins.iter().eq(pins.iter().rev()) => {}
-                    Some(b) if b.pins == pins => {
+                    Some(b) if b.pins == pins && !opaque.inout => {
                         result.reversed_buses.insert(opaque.cut.clone(), port.width);
+                    }
+                    _ if opaque.inout => {
+                        return Err(reject(format!(
+                            "{}.{} inout bus needs matching Liberty bit order",
+                            instance.cell, opaque.name
+                        )));
                     }
                     // A library may list the members as individual scalar pins
                     // without a bus or a contiguous declaration order.

@@ -76,14 +76,28 @@ pub fn unread(text: &str, file: &str) -> Result<Vec<Unread>, String> {
                 ),
             );
         }
+        // Tie cells specify a constant logical drive. For example, SG13G2 marks
+        // its TIEHI/TIELO outputs open_drain/open_source even in the logical
+        // library. Keep the driver check for outputs that can depend on a signal.
+        let tie = match cell.simple("cell_footprint") {
+            Some(s) if s.eq_ignore_ascii_case("tiehi") => Some("1"),
+            Some(s) if s.eq_ignore_ascii_case("tielo") => Some("0"),
+            _ => None,
+        };
+        let mut pins = cell.children("pin");
+        let constant_tie = pins.next().is_some_and(|pin| {
+            pins.next().is_none()
+                && pin.simple("direction") == Some("output")
+                && tie.is_some_and(|constant| pin.simple("function") == Some(constant))
+        });
         for g in &cell.groups {
             match g.kind.as_str() {
-                "pin" => pin(g, &mut add),
+                "pin" => pin(g, constant_tie, &mut add),
                 // A bus or bundle gives its pins its own attributes.
                 "bus" | "bundle" => {
-                    pin(g, &mut add);
+                    pin(g, false, &mut add);
                     for p in g.children("pin") {
-                        pin(p, &mut add);
+                        pin(p, false, &mut add);
                     }
                 }
                 "ff" => sequential(g, FF, &mut add),
@@ -112,12 +126,12 @@ fn value(v: &AttrValue) -> String {
 }
 
 /// The constructs of a pin, bus or bundle group.
-fn pin(g: &Group, add: &mut dyn FnMut(&'static str, String)) {
+fn pin(g: &Group, constant_tie: bool, add: &mut dyn FnMut(&'static str, String)) {
     let at = format!("{} {}", g.kind, g.args.join(", "));
     for a in &g.attrs {
         let v = value(&a.value);
         match a.name.as_str() {
-            "driver_type" => add(
+            "driver_type" if !constant_tie => add(
                 THREE_STATE,
                 format!(
                     "{at} has driver_type {v}; the checker does not model high impedance or \

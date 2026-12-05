@@ -145,8 +145,7 @@ impl<'a, 'b> Search<'a, 'b> {
                     && (map
                         || ((!s.pulse.is_empty() || s.uninitialized_dont_care)
                             && (s.base(si).is_some()
-                                || (s.uninitialized_dont_care
-                                    && model.states[si].arst.is_none()))))
+                                || (s.uninitialized_dont_care && model.states[si].arst.is_none()))))
             })
             .collect();
         let sharers: Vec<usize> = if map {
@@ -484,11 +483,24 @@ impl<'a, 'b> Search<'a, 'b> {
             let v = |b: B| Circuit::value_dense(b, &self.vals);
             let first = &self.s.model.states[enc.rtl[0]];
             let active = !first.arst.map_or(0, |(cnd, _)| v(cnd));
-            let rtl_next: Vec<u64> = enc.rtl.iter().map(|&si| v(self.s.model.states[si].next)).collect();
-            let gate_next: Vec<u64> = enc.gate.iter().map(|&ci| v(self.s.nm.seq[ci].next)).collect();
-            let (rn, gn) = (encode::lane_codes(&rtl_next), encode::lane_codes(&gate_next));
+            let rtl_next: Vec<u64> = enc
+                .rtl
+                .iter()
+                .map(|&si| v(self.s.model.states[si].next))
+                .collect();
+            let gate_next: Vec<u64> = enc
+                .gate
+                .iter()
+                .map(|&ci| v(self.s.nm.seq[ci].next))
+                .collect();
+            let (rn, gn) = (
+                encode::lane_codes(&rtl_next),
+                encode::lane_codes(&gate_next),
+            );
             let bad = !encode::async_ok(enc, self.s, &v)
-                || (0..64).any(|lane| (active >> lane) & 1 == 1 && enc.decode(gn[lane]) != Some(rn[lane]));
+                || (0..64).any(|lane| {
+                    (active >> lane) & 1 == 1 && enc.decode(gn[lane]) != Some(rn[lane])
+                });
             if bad {
                 self.encoding_failures[e] += 1;
             }
@@ -588,11 +600,17 @@ impl<'a, 'b> Search<'a, 'b> {
             Relation::Cell(ci, p) => (ci, p),
             Relation::Shares(ri, inv) => match self.element(ri, hyp) {
                 Some((ci, parity)) => {
-                    eprintln!("watch {}: shares {} (element {})", st.name, model.states[ri].name, nm.seq[ci].inst);
+                    eprintln!(
+                        "watch {}: shares {} (element {})",
+                        st.name, model.states[ri].name, nm.seq[ci].inst
+                    );
                     (ci, parity ^ inv)
                 }
                 None => {
-                    eprintln!("watch {}: shares {} without element", st.name, model.states[ri].name);
+                    eprintln!(
+                        "watch {}: shares {} without element",
+                        st.name, model.states[ri].name
+                    );
                     return;
                 }
             },
@@ -602,9 +620,16 @@ impl<'a, 'b> Search<'a, 'b> {
             }
         };
         let x = &nm.seq[ci];
-        let q_of: HashMap<u32, usize> = model.states.iter().enumerate().map(|(i, s)| (s.q, i)).collect();
-        let iq_of: HashMap<u32, usize> = nm.seq.iter().enumerate().map(|(i, e)| (e.iq, i)).collect();
-        let diff = (self.v(st.next) ^ self.v(x.next) ^ mask(p)) & !st.arst.map_or(0, |(c, _)| self.v(c));
+        let q_of: HashMap<u32, usize> = model
+            .states
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.q, i))
+            .collect();
+        let iq_of: HashMap<u32, usize> =
+            nm.seq.iter().enumerate().map(|(i, e)| (e.iq, i)).collect();
+        let diff =
+            (self.v(st.next) ^ self.v(x.next) ^ mask(p)) & !st.arst.map_or(0, |(c, _)| self.v(c));
         let lane = diff.trailing_zeros();
         let bitv = |w: u64| (w >> lane) & 1;
         let claimed: HashMap<usize, usize> = hyp
@@ -622,7 +647,11 @@ impl<'a, 'b> Search<'a, 'b> {
                     || self.corr.constants[r].is_some()
                     || self.encodings.iter().any(|e| e.rtl.contains(&r));
                 if !explained {
-                    out.push(format!("rtl:{}={}", model.states[r].name, bitv(self.fv[v as usize])));
+                    out.push(format!(
+                        "rtl:{}={}",
+                        model.states[r].name,
+                        bitv(self.fv[v as usize])
+                    ));
                 }
             }
         }
@@ -632,17 +661,34 @@ impl<'a, 'b> Search<'a, 'b> {
                     || self.corr.owners[c].is_some()
                     || self.encodings.iter().any(|e| e.gate.contains(&c));
                 if !explained {
-                    out.push(format!("gate:{}={}", nm.seq[c].inst, bitv(self.fv[v as usize])));
+                    out.push(format!(
+                        "gate:{}={}",
+                        nm.seq[c].inst,
+                        bitv(self.fv[v as usize])
+                    ));
                 }
             }
         }
         // Encodings the cones read, with the lane's RTL code.
         for enc in &self.encodings {
-            let code = enc.rtl.iter().enumerate().fold(0u64, |a, (b, &r)| a | (bitv(self.fv[model.states[r].q as usize]) << b));
-            let gcode = enc.gate.iter().enumerate().fold(0u64, |a, (b, &c)| a | (bitv(self.fv[nm.seq[c].iq as usize]) << b));
-            let rn = enc.rtl.iter().enumerate().fold(0u64, |a, (b, &r)| a | (bitv(self.v(model.states[r].next)) << b));
-            let gn = enc.gate.iter().enumerate().fold(0u64, |a, (b, &c)| a | (bitv(self.v(nm.seq[c].next)) << b));
-            out.push(format!("enc:{}={code}/{gcode}->{rn}/{gn}", enc.variable.rsplit('.').next().unwrap_or("")));
+            let code = enc.rtl.iter().enumerate().fold(0u64, |a, (b, &r)| {
+                a | (bitv(self.fv[model.states[r].q as usize]) << b)
+            });
+            let gcode = enc.gate.iter().enumerate().fold(0u64, |a, (b, &c)| {
+                a | (bitv(self.fv[nm.seq[c].iq as usize]) << b)
+            });
+            let rn = enc.rtl.iter().enumerate().fold(0u64, |a, (b, &r)| {
+                a | (bitv(self.v(model.states[r].next)) << b)
+            });
+            let gn = enc
+                .gate
+                .iter()
+                .enumerate()
+                .fold(0u64, |a, (b, &c)| a | (bitv(self.v(nm.seq[c].next)) << b));
+            out.push(format!(
+                "enc:{}={code}/{gcode}->{rn}/{gn}",
+                enc.variable.rsplit('.').next().unwrap_or("")
+            ));
         }
         // Relations of states this next reads that fail in the same lane.
         for v in self.s.c.support(&[st.next]).unwrap_or_default() {
@@ -670,8 +716,12 @@ impl<'a, 'b> Search<'a, 'b> {
     /// Debug: RTL states without a relation, and the unexplained states their next reads.
     fn blockers(&self, hyp: &Hyp) {
         let model = self.s.model;
-        let q_of: HashMap<u32, usize> =
-            model.states.iter().enumerate().map(|(si, st)| (st.q, si)).collect();
+        let q_of: HashMap<u32, usize> = model
+            .states
+            .iter()
+            .enumerate()
+            .map(|(si, st)| (st.q, si))
+            .collect();
         let explained = |si: usize| {
             hyp.contains_key(&si)
                 || self.corr.paired[si].is_some()
@@ -695,20 +745,30 @@ impl<'a, 'b> Search<'a, 'b> {
             for &x in &open {
                 *count.entry(x).or_default() += 1;
             }
-            let tr = self.traces.as_ref().map(|t| trace::Traces::constant(&t.rtl[si]));
+            let tr = self
+                .traces
+                .as_ref()
+                .map(|t| trace::Traces::constant(&t.rtl[si]));
             text.push_str(&format!(
                 "open {} trace-constant {:?} reads {} open: {}\n",
                 st.name,
                 tr,
                 open.len(),
-                open.iter().take(6).map(|x| model.states[*x].name.as_str()).collect::<Vec<_>>().join(" ")
+                open.iter()
+                    .take(6)
+                    .map(|x| model.states[*x].name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
             ));
         }
         if let Ok(names) = std::env::var("RUSTSYS_DISCOVERY_ELEMENTS") {
             for (si, rel) in hyp {
                 if let Relation::Cell(ci, p) = rel {
                     if names.split(',').any(|n| n == self.s.nm.seq[*ci].inst) {
-                        text.push_str(&format!("element {} ~ {} parity {p}\n", self.s.nm.seq[*ci].inst, model.states[*si].name));
+                        text.push_str(&format!(
+                            "element {} ~ {} parity {p}\n",
+                            self.s.nm.seq[*ci].inst, model.states[*si].name
+                        ));
                     }
                 }
             }
@@ -750,7 +810,6 @@ impl<'a, 'b> Search<'a, 'b> {
         }
         Ok(out)
     }
-
 }
 
 /// RTL state bits without a counterpart that the compared logic reads, transitively.
@@ -828,8 +887,18 @@ pub(crate) fn discover(
     excluded: &HashSet<(usize, Relation)>,
     ctx: Ctx<'_>,
 ) -> Result<Vec<(usize, Relation)>, Stop> {
-    discover_inner(s, corr, seed, excluded, ctx, None, None, (&[], None), &mut None)
-        .map(|(relations, _)| relations)
+    discover_inner(
+        s,
+        corr,
+        seed,
+        excluded,
+        ctx,
+        None,
+        None,
+        (&[], None),
+        &mut None,
+    )
+    .map(|(relations, _)| relations)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -841,7 +910,10 @@ fn discover_inner(
     ctx: Ctx<'_>,
     limits: Option<&crate::ObligationExport>,
     traces: Option<trace::Traces>,
-    (seed_relations, names): (&[(usize, Relation)], Option<&std::rc::Rc<crate::alias::Names>>),
+    (seed_relations, names): (
+        &[(usize, Relation)],
+        Option<&std::rc::Rc<crate::alias::Names>>,
+    ),
     work: &mut Option<u64>,
 ) -> Result<(Vec<(usize, Relation)>, Vec<Encoding>), Stop> {
     if corr.unmatched.is_empty() && corr.unused.is_empty() {
@@ -888,6 +960,7 @@ fn discover_inner(
     let mut rounds = 0usize;
     loop {
         ctx.checkpoint()?;
+        crate::sat::checkpoint()?;
         if limits.is_some_and(|limit| rounds >= limit.max_discovery_rounds) {
             return Err(Stop::Undecided(
                 "state proposal round budget reached".into(),
@@ -929,11 +1002,16 @@ fn discover_inner(
         if let Ok(w) = std::env::var("RUSTSYS_DISCOVERY_PROPOSALS") {
             for (si, rel) in &props {
                 if s.model.states[*si].name.contains(w.as_str()) {
-                    eprintln!("proposal round {rounds}: {} {:?}", s.model.states[*si].name, match rel {
-                        Relation::Cell(ci, p) => format!("cell {} {p}", s.nm.seq[*ci].inst),
-                        Relation::Shares(ri, inv) => format!("shares {} {inv}", s.model.states[*ri].name),
-                        Relation::Constant(k) => format!("constant {k}"),
-                    });
+                    eprintln!(
+                        "proposal round {rounds}: {} {:?}",
+                        s.model.states[*si].name,
+                        match rel {
+                            Relation::Cell(ci, p) => format!("cell {} {p}", s.nm.seq[*ci].inst),
+                            Relation::Shares(ri, inv) =>
+                                format!("shares {} {inv}", s.model.states[*ri].name),
+                            Relation::Constant(k) => format!("constant {k}"),
+                        }
+                    );
                 }
             }
         }

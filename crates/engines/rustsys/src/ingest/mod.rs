@@ -9,6 +9,7 @@ mod aiger;
 mod blif;
 mod cells;
 mod gates;
+pub mod sv;
 
 use std::path::Path;
 

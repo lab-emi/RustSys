@@ -6,6 +6,7 @@
 mod cells;
 mod connections;
 pub mod frozen;
+mod macros;
 mod source;
 
 use std::collections::{HashMap, HashSet};
@@ -324,6 +325,72 @@ fn ports<'m>(sm: &SourceMap, m: &'m ast::Module) -> Result<Vec<Port<'m>>, String
     }
 }
 
+/// A signal port of an opaque cell. Pin aliases are in least-significant-bit order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MacroPin {
+    pub name: String,
+    pub direction: ast::Direction,
+    pub range: Option<(i64, i64)>,
+    pub bits: Vec<String>,
+}
+
+/// Pin interfaces supplied to the structural transition-relation builder.
+pub type Blackboxes = std::collections::BTreeMap<String, Vec<MacroPin>>;
+
+/// Read a fixed Verilog macro declaration when no Liberty interface was supplied.
+pub fn macro_interface(
+    sm: &SourceMap,
+    decl: &ast::Module,
+    remaining_bits: &mut usize,
+) -> Result<Vec<MacroPin>, String> {
+    let mut pins = Vec::new();
+    for port in ports(sm, decl)? {
+        bit_type(sm, port.ty, port.name, port.at)?;
+        let range = range_of(sm, port.dims, port.name)?;
+        let width = range.map_or(1, |(left, right)| (left.abs_diff(right) + 1) as usize);
+        *remaining_bits = remaining_bits.checked_sub(width).ok_or_else(|| {
+            format!(
+                "warning[C0005]: opaque interface budget reached at {}.{}",
+                decl.name.name, port.name
+            )
+        })?;
+        let bits = if let Some((left, right)) = range {
+            let step = if left >= right { 1 } else { -1 };
+            (0..width)
+                .map(|index| format!("{}[{}]", port.name, right + index as i64 * step))
+                .collect()
+        } else {
+            vec![port.name.into()]
+        };
+        pins.push(MacroPin {
+            name: port.name.into(),
+            direction: port.dir,
+            range,
+            bits,
+        });
+    }
+    Ok(pins)
+}
+
+/// The same key is used for corresponding cut ports of both designs.
+pub fn macro_port(cell: &str, instance: &str, pin: &str) -> String {
+    // Length prefixes distinguish escaped identifiers containing delimiters.
+    format!(
+        "@macro/{}:{cell}/{}:{instance}/{}:{pin}",
+        cell.len(),
+        instance.len(),
+        pin.len()
+    )
+}
+
+/// Reads structural source with the checker's netlist preprocessing rules.
+pub fn read_structural(
+    sm: &mut SourceMap,
+    source: &crate::Input,
+) -> Result<Vec<ast::SourceUnit>, String> {
+    read(sm, source)
+}
+
 /// Builds the netlist into the circuit. `input_vars` gives the variables of the RTL input bits;
 /// `None` checks the netlist alone when there is no RTL model (CHECK-REQ-0002): its inputs get
 /// variables of their own, and nothing that depends on the RTL ports is reported. `sm` locates
@@ -339,6 +406,53 @@ pub fn build(
     input_vars: Option<&HashMap<String, Vec<u32>>>,
     supply_ports: &[String],
     unread: &[Unread],
+) -> Result<NetModel, String> {
+    build_with_blackboxes(
+        c,
+        sm,
+        units,
+        libs,
+        top,
+        input_vars,
+        supply_ports,
+        unread,
+        StructuralOptions {
+            blackboxes: &Blackboxes::new(),
+            max_definitions: usize::MAX,
+            allow_dead_unknowns: false,
+            built_in_gates: false,
+        },
+    )
+}
+
+/// Additional structural reader policy for the standalone equivalence engine.
+#[derive(Debug, Clone, Copy)]
+pub struct StructuralOptions<'a> {
+    pub blackboxes: &'a Blackboxes,
+    pub max_definitions: usize,
+    /// Leave literal x bits unbound. The proof rejects any such variable that reaches an obligation.
+    pub allow_dead_unknowns: bool,
+    pub built_in_gates: bool,
+}
+
+// A reader-local placeholder, materialized as a unique unbound variable before any model use.
+const UNBOUND: B = B::V(u32::MAX);
+fn materialize(c: &mut Circuit, bit: B) -> B {
+    if bit == UNBOUND { B::V(c.free()) } else { bit }
+}
+
+/// Builds the structural transition relation, cutting declared opaque macro ports.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub fn build_with_blackboxes(
+    c: &mut Circuit,
+    sm: &SourceMap,
+    units: &[ast::SourceUnit],
+    libs: &[Library],
+    top: &str,
+    input_vars: Option<&HashMap<String, Vec<u32>>>,
+    supply_ports: &[String],
+    unread: &[Unread],
+    options: StructuralOptions<'_>,
 ) -> Result<NetModel, String> {
     let mut modules = Vec::new();
     for u in units {
@@ -422,6 +536,11 @@ pub fn build(
             return Err(format!("net {name} declared twice"));
         }
         let w = range.map_or(1, |(l, r)| (l - r).unsigned_abs() + 1) as usize;
+        if vars.is_none() && c.defs.len().saturating_add(w) > options.max_definitions {
+            return Err(format!(
+                "warning[C0005]: netlist definition budget reached at {name}"
+            ));
+        }
         let v: Vec<u32> = match vars {
             Some(v) => {
                 if v.len() != w {
@@ -564,6 +683,15 @@ pub fn build(
     }
     // `what` names the reader of the bit for a rejected literal (CHECK-REQ-0023).
     let bit = |nm: &NetModel, e: &Expr, what: &dyn Fn() -> String| -> Result<B, String> {
+        if options.allow_dead_unknowns
+            && match &e.kind {
+                ExprKind::UnbasedUnsized('x') => true,
+                ExprKind::Number(n) => n.bits().is_ok_and(|bits| bits == [Bit4::X]),
+                _ => false,
+            }
+        {
+            return Ok(UNBOUND);
+        }
         if let Some(t) = unknown_literal(sm, e) {
             return Err(unmodeled(
                 UNKNOWN_BIT,
@@ -661,6 +789,13 @@ pub fn build(
                 format!("{what}: a constant cannot be driven"),
             ));
         };
+        if target == UNBOUND {
+            return Err(located(
+                sm,
+                at,
+                format!("{what}: a literal cannot be driven"),
+            ));
+        }
         if inputs.contains(&v) {
             return Err(located(sm, at, format!("{what} drives a primary input")));
         }
@@ -685,13 +820,28 @@ pub fn build(
         Ok(())
     };
     for it in &m.items {
+        crate::sat::checkpoint()
+            .map_err(|_| "warning[C0005]: netlist model deadline reached".to_owned())?;
+        if c.defs.len() > options.max_definitions {
+            return Err("warning[C0005]: netlist definition budget reached".into());
+        }
         match it {
             ModuleItem::Data(_) | ModuleItem::PortDecl(_) => {}
             ModuleItem::Assign(v) => {
                 for a in v {
                     let what = || format!("assign to {}", sm.snippet(a.lhs.span));
-                    let l = connections::bits(sm, &nm, &ranges, &supply, &a.lhs, &bit, &what)?;
-                    let r = connections::bits(sm, &nm, &ranges, &supply, &a.rhs, &bit, &what)?;
+                    let l =
+                        connections::bits(sm, &nm, &ranges, &supply, &a.lhs, &bit, &what, false)?;
+                    let r = connections::bits(
+                        sm,
+                        &nm,
+                        &ranges,
+                        &supply,
+                        &a.rhs,
+                        &bit,
+                        &what,
+                        options.allow_dead_unknowns,
+                    )?;
                     if l.len() != r.len() {
                         return Err(located(
                             sm,
@@ -705,12 +855,81 @@ pub fn build(
                         ));
                     }
                     for (target, value) in l.into_iter().zip(r) {
+                        let value = materialize(c, value);
                         define(c, target, value, &what(), a.span)?;
                     }
                 }
             }
             ModuleItem::Instance(inst) => {
                 let name = inst.module.name.as_str();
+                if let Some(pins) = options.blackboxes.get(name) {
+                    if !inst.params.is_empty() {
+                        return Err(located(
+                            sm,
+                            inst.span,
+                            format!("opaque cell {name} has parameter overrides"),
+                        ));
+                    }
+                    for i in &inst.instances {
+                        let (boundary, bit_inputs) =
+                            macros::connections(sm, &nm, &ranges, &supply, inst, i, pins, &bit)?;
+                        for (pin, wires) in boundary.into_iter().zip(bit_inputs) {
+                            let cut = macro_port(name, &i.name.name, &pin.name);
+                            if nm.nets.contains_key(&cut) {
+                                return Err(located(
+                                    sm,
+                                    i.span,
+                                    format!("duplicate cut point {cut}"),
+                                ));
+                            }
+                            let width = pin.bits.len();
+                            let is_in = pin.direction == ast::Direction::Output;
+                            let vars = if is_in {
+                                let vars = if let Some(inputs) = input_vars {
+                                    inputs
+                                        .get(&cut)
+                                        .filter(|bits| bits.len() == width)
+                                        .ok_or_else(|| {
+                                            located(
+                                                sm,
+                                                i.span,
+                                                format!(
+                                                    "no matching reference macro output for {cut}"
+                                                ),
+                                            )
+                                        })?
+                                        .clone()
+                                } else {
+                                    (0..width).map(|_| c.free()).collect()
+                                };
+                                for (var, wire) in vars.iter().zip(wires) {
+                                    if let Some(wire) = wire {
+                                        define(c, wire, B::V(*var), &cut, i.span)?;
+                                    }
+                                }
+                                vars
+                            } else {
+                                let mut vars = Vec::with_capacity(width);
+                                for wire in wires {
+                                    let wire = wire.ok_or_else(|| {
+                                        located(
+                                            sm,
+                                            i.span,
+                                            format!("macro input {cut} is unconnected"),
+                                        )
+                                    })?;
+                                    let var = c.free();
+                                    c.define(var, wire);
+                                    vars.push(var);
+                                }
+                                vars
+                            };
+                            nm.nets.insert(cut.clone(), vars);
+                            nm.ports.push((cut, is_in, pin.range.map(|_| width as u32)));
+                        }
+                    }
+                    continue;
+                }
                 // A module of the netlist would be what a simulator instantiates.
                 if module_names.contains(name) {
                     return Err(located(
@@ -839,10 +1058,66 @@ pub fn build(
                             ));
                         }
                         let what = || format!("{at} pin {}", pin.name);
-                        conn.insert(&pin.name, (bit(&nm, e, &what)?, e.span));
+                        let wired = bit(&nm, e, &what)?;
+                        if wired == UNBOUND && p.direction != LDir::Input {
+                            return Err(located(
+                                sm,
+                                e.span,
+                                format!("{at}: a literal cannot be driven"),
+                            ));
+                        }
+                        conn.insert(&pin.name, (materialize(c, wired), e.span));
                     }
                     if let Some(seq) = cells::evaluate(c, sm, i, cell, &conn, &define)? {
                         nm.seq.push(seq);
+                    }
+                }
+            }
+            ModuleItem::Gate(gates) if options.built_in_gates => {
+                for gate in gates {
+                    use ast::GateKind;
+                    let n = gate.terms.len();
+                    if n < 2 {
+                        return Err(located(
+                            sm,
+                            gate.span,
+                            "built-in gate needs input and output terminals",
+                        ));
+                    }
+                    let split = if matches!(gate.kind, GateKind::Buf | GateKind::Not) {
+                        n - 1
+                    } else {
+                        1
+                    };
+                    let mut inputs = gate.terms[split..]
+                        .iter()
+                        .map(|operand| bit(&nm, operand, &|| "gate input".into()));
+                    let mut out =
+                        materialize(c, inputs.next().transpose()?.ok_or("gate has no inputs")?);
+                    for next in inputs {
+                        let next = materialize(c, next?);
+                        out = match gate.kind {
+                            GateKind::And | GateKind::Nand => c.and(out, next),
+                            GateKind::Or | GateKind::Nor => c.or(out, next),
+                            GateKind::Xor | GateKind::Xnor => c.xor(out, next),
+                            _ => {
+                                return Err(located(
+                                    sm,
+                                    gate.span,
+                                    "invalid buffer or inverter arity",
+                                ));
+                            }
+                        };
+                    }
+                    if matches!(
+                        gate.kind,
+                        GateKind::Not | GateKind::Nand | GateKind::Nor | GateKind::Xnor
+                    ) {
+                        out = c.not(out);
+                    }
+                    for target in &gate.terms[..split] {
+                        let target = bit(&nm, target, &|| "gate output".into())?;
+                        define(c, target, out, "gate primitive", gate.span)?;
                     }
                 }
             }
@@ -850,6 +1125,9 @@ pub fn build(
             ModuleItem::Ignored { .. } => {}
             other => return Err(outside_subset(sm, other)),
         }
+    }
+    if c.defs.len() > options.max_definitions {
+        return Err("warning[C0005]: netlist definition budget reached".into());
     }
     for (name, is_in, _) in &nm.ports {
         if !is_in {

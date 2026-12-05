@@ -7,9 +7,11 @@
 mod aligned;
 mod call;
 mod case;
+mod defparam;
 mod drive;
 mod expr;
 mod hier;
+mod interface;
 mod merge;
 mod module;
 mod pattern;
@@ -81,6 +83,8 @@ pub enum Symbol<'a> {
     Genvar,
     /// Named generate block or instance.
     Scope(ScopeId),
+    /// A specific interface instance and, for a typed port, its selected modport.
+    Interface(ScopeId, Option<String>),
 }
 
 #[derive(Debug, Default)]
@@ -99,6 +103,9 @@ pub struct Scope<'a> {
     pub package: Option<String>,
     /// Module name for an elaborated module-instance scope.
     pub module: Option<String>,
+    pub(crate) is_interface: bool,
+    pub(crate) interface_range: Option<Range>,
+    pub(crate) modports: FxHashMap<String, &'a ast::Modport>,
 }
 
 /// A net or variable of the flattened design.
@@ -196,6 +203,22 @@ impl Default for Env {
     }
 }
 
+/// Hard limits on the elaborated hierarchy and bit-level working graph.
+#[derive(Debug, Clone, Copy)]
+pub struct ResourceLimits {
+    pub hierarchy_scopes: usize,
+    pub aig_nodes: usize,
+}
+
+impl Default for ResourceLimits {
+    fn default() -> Self {
+        Self {
+            hierarchy_scopes: 262_144,
+            aig_nodes: 32_000_000,
+        }
+    }
+}
+
 /// Elaboration options.
 #[derive(Debug, Clone, Copy)]
 pub struct OpaqueLimits {
@@ -263,6 +286,11 @@ pub struct Elaborator<'a> {
     pub(crate) select_of: FxHashMap<u32, usize>,
     pub procs: Vec<ProcInfo>,
     pub states: Vec<StateRec>,
+    defparam_syntax: Option<&'a FxHashMap<Span, Vec<ast::ContAssign>>>,
+    pub(crate) defparams: FxHashMap<String, Vec<(String, module::ParamValueE, Span)>>,
+    pending: Vec<hier::Pending<'a>>,
+    pub(crate) hierarchy_scopes: usize,
+    pub(crate) limits: ResourceLimits,
     pub(crate) opaque_cells: rustc_hash::FxHashSet<String>,
     pub(crate) opaque_instances: Vec<(String, String, Vec<module::PortInfo<'a>>)>,
     pub(crate) opaque_limits: OpaqueLimits,
@@ -273,6 +301,8 @@ pub struct Elaborator<'a> {
     call_depth: usize,
     inst_depth: usize,
     /// Top-level ports in order: name, signal, is input.
+    pub(crate) inout_sigs: rustc_hash::FxHashSet<SigId>,
+    pub(crate) top_inouts: Vec<String>,
     pub top_ports: Vec<(String, SigId, bool)>,
     pub top_name: String,
     /// Scope of the top module (for absolute hierarchical references).
@@ -326,6 +356,11 @@ impl<'a> Elaborator<'a> {
             select_of: FxHashMap::default(),
             procs: Vec::new(),
             states: Vec::new(),
+            defparam_syntax: None,
+            defparams: FxHashMap::default(),
+            pending: Vec::new(),
+            hierarchy_scopes: 0,
+            limits: ResourceLimits::default(),
             opaque_cells: Default::default(),
             opaque_instances: Vec::new(),
             opaque_limits: OpaqueLimits::default(),
@@ -335,6 +370,8 @@ impl<'a> Elaborator<'a> {
             env: None,
             call_depth: 0,
             inst_depth: 0,
+            inout_sigs: Default::default(),
+            top_inouts: Vec::new(),
             top_ports: Vec::new(),
             top_name: String::new(),
             top_scope: 0,
@@ -506,73 +543,81 @@ impl<'a> Elaborator<'a> {
         None
     }
 
-    /// True when `e` is a hierarchical reference such as `g.sig`, `g[i].sig`
-    /// or `top.u.port`. Returns `None` for ordinary expressions and for
-    /// struct-member selects.
-    pub(crate) fn hier_signal(&mut self, scope: ScopeId, e: &Expr) -> Option<EResult<SigId>> {
+    /// Resolves hierarchy paths, leaving ordinary struct and array selects to the caller.
+    pub(crate) fn hier_symbol(
+        &mut self,
+        scope: ScopeId,
+        e: &Expr,
+    ) -> Option<EResult<(Symbol<'a>, bool)>> {
         enum Segment<'e> {
             Name(&'e ast::Ident),
             Index(&'e Expr),
         }
-        fn path<'e>(e: &'e Expr, out: &mut Vec<Segment<'e>>) -> bool {
-            match &e.kind {
-                ExprKind::Ident(p) if p.scope.is_none() => {
-                    out.push(Segment::Name(&p.name));
-                    true
-                }
-                ExprKind::Member(base, field) => {
-                    path(base, out) && {
-                        out.push(Segment::Name(field));
-                        true
-                    }
-                }
-                ExprKind::Index(base, index) => {
-                    path(base, out) && {
-                        out.push(Segment::Index(index));
-                        true
-                    }
-                }
-                _ => false,
-            }
-        }
         let mut segments = Vec::new();
-        if !path(e, &mut segments) || segments.len() < 2 {
-            return None;
-        }
-        let first = match &segments[0] {
-            Segment::Name(name) => name.name.as_str(),
-            Segment::Index(_) => return None,
-        };
-        let mut current = if first == self.top_name {
-            self.top_scope
-        } else if let Some(module_scope) = self.module_scope_named(scope, first) {
-            // sv2v also emits absolute references that start with the current
-            // module name rather than the synthesis top.
-            module_scope
-        } else {
-            match self.lookup(scope, first) {
-                Some(Symbol::Scope(s)) => s,
+        let mut base = e;
+        let first = loop {
+            match &base.kind {
+                ExprKind::Member(next, name) => {
+                    segments.push(Segment::Name(name));
+                    base = next;
+                }
+                ExprKind::Index(next, index) => {
+                    segments.push(Segment::Index(index));
+                    base = next;
+                }
+                ExprKind::Ident(p) if p.scope.is_none() => break &p.name.name,
                 _ => return None,
             }
         };
-        for (index, segment) in segments[1..].iter().enumerate() {
-            let last = index + 2 == segments.len();
-            match segment {
+        if segments.is_empty() {
+            return None;
+        }
+        let mut sym = if let Some(local) = self.lookup(scope, first) {
+            local
+        } else if first == &self.top_name {
+            Symbol::Scope(self.top_scope)
+        } else {
+            Symbol::Scope(self.module_scope_named(scope, first)?)
+        };
+        let mut writable = true;
+        for seg in segments.into_iter().rev() {
+            let (current, view) = match sym {
+                Symbol::Scope(s) => (s, None),
+                Symbol::Interface(s, view) => (s, view),
+                _ => return None,
+            };
+            sym = match seg {
                 Segment::Name(name) => {
-                    match self.scopes[current].names.get(&name.name) {
-                        Some(Symbol::Scope(s)) if !last => current = *s,
-                        Some(Symbol::Signal(sig)) if last => return Some(Ok(*sig)),
-                        Some(Symbol::Scope(_)) if last => {
-                            return Some(Err(self.err(
-                                "S0105",
-                                name.span,
-                                format!("'{}' is a scope, not a value", name.name),
-                            )));
+                    if self.scopes[current].interface_range.is_some() {
+                        return Some(Err(self.err(
+                            "S0136",
+                            name.span,
+                            "select an interface array element before accessing a member",
+                        )));
+                    }
+                    if let Some(view) = view {
+                        let port = self.scopes[current].modports[&view];
+                        let direction = port.ports.iter().find(|(_, id)| id.name == name.name);
+                        match direction {
+                            Some((dir, _)) => writable &= *dir != ast::Direction::Input,
+                            None => {
+                                return Some(Err(self.err(
+                                    "S0105",
+                                    name.span,
+                                    format!(
+                                        "'{}' is not visible through modport '{view}'",
+                                        name.name
+                                    ),
+                                )));
+                            }
                         }
-                        // A signal in the middle of the path means this is a
-                        // struct-member or array select, not a hierarchy name.
-                        Some(Symbol::Signal(_)) => return None,
-                        _ => {
+                    } else if self.scopes[current].modports.contains_key(&name.name) {
+                        sym = Symbol::Interface(current, Some(name.name.clone()));
+                        continue;
+                    }
+                    match self.scopes[current].names.get(&name.name) {
+                        Some(value) => value.clone(),
+                        None => {
                             return Some(Err(self.err(
                                 "S0105",
                                 name.span,
@@ -582,37 +627,32 @@ impl<'a> Elaborator<'a> {
                     }
                 }
                 Segment::Index(expr) => {
-                    if last {
-                        return Some(Err(self.err(
-                            "S0105",
-                            expr.span,
-                            "a generate scope cannot be used as a value",
-                        )));
-                    }
                     let value = match self.eval_const_int(scope, expr) {
                         Ok(value) => value,
-                        Err(_) => {
-                            return Some(Err(self.err(
-                                "S0105",
-                                expr.span,
-                                "a generate-scope index must be constant",
-                            )));
-                        }
+                        Err(e) => return Some(Err(e)),
                     };
                     match self.scopes[current].iterations.get(&value) {
-                        Some(inner) => current = *inner,
+                        Some(&inner) => {
+                            if self.scopes[inner].is_interface
+                                || self.scopes[inner].interface_range.is_some()
+                            {
+                                Symbol::Interface(inner, view)
+                            } else {
+                                Symbol::Scope(inner)
+                            }
+                        }
                         None => {
                             return Some(Err(self.err(
                                 "S0105",
                                 expr.span,
-                                format!("generate scope has no iteration {value}"),
+                                format!("scope has no element at index {value}"),
                             )));
                         }
                     }
                 }
-            }
+            };
         }
-        None
+        Some(Ok((sym, writable)))
     }
 
     /// Hierarchical name of a declaration in a scope.
@@ -647,6 +687,9 @@ impl<'a> Elaborator<'a> {
                 span,
                 format!("signal '{name}' is too large ({total} bits)"),
             ));
+        }
+        if self.aig.num_nodes().saturating_add(total as usize) > self.limits.aig_nodes {
+            return Err(self.err("S0398", span, "elaboration AIG node budget reached"));
         }
         let id = self.signals.len() as SigId;
         let mut ph = Vec::with_capacity(total as usize);
@@ -779,7 +822,24 @@ pub fn elaborate<'a>(
     units: &'a [ast::SourceUnit],
     opts: &'a ElabOptions,
 ) -> (Option<Design>, Vec<Diagnostic>) {
-    elaborate_impl(sm, units, opts, false)
+    elaborate_impl(sm, units, opts, false, None, ResourceLimits::default())
+}
+
+/// Elaborates source read by the native preprocessor, retaining macro-expanded overrides.
+pub fn elaborate_parsed<'a>(
+    sm: &'a SourceMap,
+    parsed: &'a crate::ingest::sv::Parsed,
+    opts: &'a ElabOptions,
+    limits: ResourceLimits,
+) -> (Option<Design>, Vec<Diagnostic>) {
+    elaborate_impl(
+        sm,
+        &parsed.units,
+        opts,
+        false,
+        Some(&parsed.defparams),
+        limits,
+    )
 }
 
 /// Elaborate with bounded multiplier observations for an external proof driver.
@@ -789,7 +849,7 @@ pub fn elaborate_with_multiplier_trace<'a>(
     units: &'a [ast::SourceUnit],
     opts: &'a ElabOptions,
 ) -> (Option<Design>, Vec<Diagnostic>) {
-    elaborate_impl(sm, units, opts, true)
+    elaborate_impl(sm, units, opts, true, None, ResourceLimits::default())
 }
 
 fn elaborate_impl<'a>(
@@ -797,8 +857,12 @@ fn elaborate_impl<'a>(
     units: &'a [ast::SourceUnit],
     opts: &'a ElabOptions,
     trace: bool,
+    defparams: Option<&'a FxHashMap<Span, Vec<ast::ContAssign>>>,
+    limits: ResourceLimits,
 ) -> (Option<Design>, Vec<Diagnostic>) {
     let mut e = Elaborator::new(sm, units);
+    e.defparam_syntax = defparams;
+    e.limits = limits;
     e.prefer_narrow_muxes = opts.prefer_narrow_muxes;
     e.aligned_selects = opts.aligned_selects;
     if trace {

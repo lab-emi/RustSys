@@ -156,6 +156,7 @@ mod tests {
                 aig: g,
                 states: Vec::new(),
                 opaque_instances: Vec::new(),
+                inout_ports: Vec::new(),
                 ports: vec![
                     Port {
                         name: "critical".into(),

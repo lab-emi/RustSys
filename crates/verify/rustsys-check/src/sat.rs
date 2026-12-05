@@ -7,7 +7,12 @@
 //! [@luby1993optimal]. The solver is incremental: variables and clauses may be added between
 //! calls, and each call may assume literals and limit decisions to a prefix of the variables.
 
+use std::time::Instant;
+
 mod heap;
+mod limits;
+pub(crate) use limits::checkpoint;
+pub use limits::{Limits, Statistics, with_limits};
 
 /// A literal: variable index times two, plus one if negated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -223,7 +228,14 @@ impl Solver {
 
     /// Unit propagation; returns a conflicting clause.
     fn propagate(&mut self) -> Option<usize> {
+        self.propagate_until(None).unwrap_or(None)
+    }
+
+    fn propagate_until(&mut self, deadline: Option<Instant>) -> Result<Option<usize>, ()> {
         while self.qhead < self.trail.len() {
+            if self.qhead & 4095 == 0 && deadline.is_some_and(|time| Instant::now() >= time) {
+                return Err(());
+            }
             let p = self.trail[self.qhead];
             self.qhead += 1;
             let falsified = !p;
@@ -275,10 +287,10 @@ impl Solver {
             self.watches[falsified.0 as usize] = ws;
             if conflict.is_some() {
                 self.qhead = self.trail.len();
-                return conflict;
+                return Ok(conflict);
             }
         }
-        None
+        Ok(None)
     }
 
     fn bump(&mut self, v: u32) {
@@ -334,6 +346,29 @@ impl Solver {
             confl = self.reason[pl.var() as usize];
         }
         learnt[0] = !p.expect("uip");
+        // A reason whose other literals are all at level zero or already in
+        // this clause makes its implied literal redundant by resolution.
+        for &l in &learnt {
+            self.seen[l.var() as usize] = true;
+        }
+        let mut write = 1;
+        for read in 1..learnt.len() {
+            let lit = learnt[read];
+            let variable = lit.var() as usize;
+            let reason = self.reason[variable];
+            let redundant = reason != NO_REASON
+                && self.clauses[reason].lits.iter().all(|other| {
+                    let other = other.var() as usize;
+                    other == variable || self.level[other] == 0 || self.seen[other]
+                });
+            if redundant {
+                self.seen[variable] = false;
+            } else {
+                learnt[write] = lit;
+                write += 1;
+            }
+        }
+        learnt.truncate(write);
         let mut bt = 0;
         let mut max_i = 1;
         for (i, l) in learnt.iter().enumerate().skip(1) {
@@ -421,7 +456,16 @@ impl Solver {
         if self.learnts > self.max_learnts {
             self.reduce();
         }
-        let r = self.search(assumptions, budget, limit);
+        let before = self.conflicts;
+        let (budget, deadline) = limits::remaining().map_or((budget, None), |(left, time)| {
+            (budget.min(left), Some(time))
+        });
+        let r = if deadline.is_some_and(|t| Instant::now() >= t || budget == 0) {
+            Answer::Unknown
+        } else {
+            self.search(assumptions, budget, limit, deadline)
+        };
+        limits::count(self.conflicts - before);
         self.cancel_until(0);
         for v in std::mem::take(&mut self.parked) {
             if self.heap_pos[v as usize] < 0 {
@@ -458,20 +502,38 @@ impl Solver {
         r
     }
 
-    fn search(&mut self, assumptions: &[Lit], budget: u64, limit: u32) -> Answer {
+    fn search(
+        &mut self,
+        assumptions: &[Lit],
+        budget: u64,
+        limit: u32,
+        deadline: Option<Instant>,
+    ) -> Answer {
         if !self.ok {
             return Answer::Unsat;
         }
-        if self.propagate().is_some() {
-            self.ok = false;
-            return Answer::Unsat;
+        match self.propagate_until(deadline) {
+            Ok(Some(_)) => {
+                self.ok = false;
+                return Answer::Unsat;
+            }
+            Err(()) => return Answer::Unknown,
+            Ok(None) => {}
         }
         let start = self.conflicts;
         let mut restart_count = 0u64;
         let mut restart_limit = 100 * luby(restart_count);
         let mut since_restart = 0u64;
+        let mut steps = 0usize;
         loop {
-            if let Some(confl) = self.propagate() {
+            steps = steps.wrapping_add(1);
+            if steps & 1023 == 0 && deadline.is_some_and(|time| Instant::now() >= time) {
+                return Answer::Unknown;
+            }
+            let Ok(conflict) = self.propagate_until(deadline) else {
+                return Answer::Unknown;
+            };
+            if let Some(confl) = conflict {
                 self.conflicts += 1;
                 since_restart += 1;
                 if self.decision_level() == 0 {

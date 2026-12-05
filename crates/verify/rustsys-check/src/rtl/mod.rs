@@ -129,6 +129,15 @@ pub struct ObservationProbe {
 }
 
 /// Options shared with the synthesis command (CHECK-REQ-0001).
+/// Independent bit-level encodings of SV's modular integral addition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SumEncoding {
+    #[default]
+    Ripple,
+    Columns,
+    Rows,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct RtlOptions {
     pub top: Option<String>,
@@ -187,6 +196,9 @@ pub(crate) struct Builder<'a> {
     /// Path condition of statement-level calls.
     pub call_guard: Vec<B>,
     /// Case statements marked complete use their last item as the default (CHECK-REQ-0012).
+    pub sum_encoding: SumEncoding,
+    pub max_definitions: usize,
+    pub(crate) addend_pairs: HashMap<Vec<B>, [Vec<B>; 2]>,
     pub assume_full_case: bool,
     /// Case statements marked parallel OR their items' results (CHECK-REQ-0013).
     pub assume_parallel_case: bool,
@@ -285,9 +297,12 @@ impl<'a> Builder<'a> {
     }
 
     pub fn new_sig(&mut self, name: String, ty: Ty, sp: Span) -> R<usize> {
-        let n = ty.width() * ty.count();
+        let n = ty.width().saturating_mul(ty.count());
         if n == 0 || n > 1 << 24 {
             return self.fail(sp, format!("bad size of {name}"));
+        }
+        if self.c.defs.len().saturating_add(n as usize) > self.max_definitions {
+            return self.undecided(sp, "reference circuit definition budget reached");
         }
         let vars: Vec<u32> = (0..n).map(|_| self.c.free()).collect();
         self.sigs.push(SigRec {
@@ -363,6 +378,24 @@ pub fn build(
     build_with(sm, units, c, opts, PROOF_BUDGET)
 }
 
+/// Resource controls and arithmetic encoding for a reference model.
+#[derive(Debug, Clone, Copy)]
+pub struct ModelOptions {
+    pub sum_encoding: SumEncoding,
+    pub max_definitions: usize,
+    pub proof_budget: u64,
+}
+
+impl Default for ModelOptions {
+    fn default() -> Self {
+        Self {
+            sum_encoding: SumEncoding::Ripple,
+            max_definitions: usize::MAX,
+            proof_budget: PROOF_BUDGET,
+        }
+    }
+}
+
 /// `build` with a conflict budget for the proofs that the model needs (CHECK-REQ-0002).
 pub(crate) fn build_with(
     sm: &SourceMap,
@@ -370,6 +403,26 @@ pub(crate) fn build_with(
     c: &mut Circuit,
     opts: &RtlOptions,
     proof_budget: u64,
+) -> Result<RtlModel, BuildError> {
+    build_configured(
+        sm,
+        units,
+        c,
+        opts,
+        ModelOptions {
+            proof_budget,
+            ..Default::default()
+        },
+    )
+}
+
+/// Builds the independent RTL model under explicit resource limits.
+pub fn build_configured(
+    sm: &SourceMap,
+    units: &[rusteda_formats::verilog::ast::SourceUnit],
+    c: &mut Circuit,
+    opts: &RtlOptions,
+    model: ModelOptions,
 ) -> Result<RtlModel, BuildError> {
     let mut b = Builder {
         sm,
@@ -389,9 +442,12 @@ pub(crate) fn build_with(
         ret_frames: Vec::new(),
         ret_vars: Vec::new(),
         call_guard: Vec::new(),
+        sum_encoding: model.sum_encoding,
+        max_definitions: model.max_definitions,
+        addend_pairs: HashMap::new(),
         assume_full_case: opts.assume_full_case,
         assume_parallel_case: opts.assume_parallel_case,
-        proof_budget,
+        proof_budget: model.proof_budget,
         undecided: None,
     };
     b.run(units, opts).map_err(|m| {

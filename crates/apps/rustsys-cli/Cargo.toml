@@ -32,6 +32,7 @@ rusteda-workspace.workspace = true
 rusteda-formats.workspace = true
 rustsys.workspace = true
 rustsys-check.workspace = true
+rustsys-lec.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 crossterm.workspace = true

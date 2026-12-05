@@ -552,8 +552,20 @@ pub fn emit_with_states(
         }
         .append(&mut m, plans);
     }
+    // Bidirectional pad cuts are emitted as net connections instead of assignments.
+    let inout_cuts: FxHashSet<&str> = d
+        .opaque_instances
+        .iter()
+        .flat_map(|i| &i.ports)
+        .filter(|p| p.inout)
+        .map(|p| p.cut.as_str())
+        .collect();
     // Output ports.
-    for p in d.ports.iter().filter(|p| !p.input) {
+    for p in d
+        .ports
+        .iter()
+        .filter(|p| !p.input && !inout_cuts.contains(p.name.as_str()))
+    {
         for (k, l) in p.bits.iter().enumerate() {
             let lhs = if p.scalar {
                 NlRef::Net(p.name.clone())
@@ -622,8 +634,18 @@ pub fn emit_with_states(
                 .position(|p| p.name == opaque.cut)
                 .expect("opaque cut point retained by synthesis");
             let port = m.ports.remove(index);
-            m.wires.push((port.name, port.width));
-            conns.push((opaque.name.clone(), NlRef::Net(opaque.cut.clone())));
+            let target = if opaque.inout {
+                let cut = d.port(&opaque.cut).expect("validated inout cut");
+                let reference = literal(cut.bits[0], &net, &consts);
+                match (opaque.range, reference) {
+                    (Some(_), NlRef::Bit(name, _)) => NlRef::Net(name),
+                    (_, reference) => reference,
+                }
+            } else {
+                m.wires.push((port.name, port.width));
+                NlRef::Net(opaque.cut.clone())
+            };
+            conns.push((opaque.name.clone(), target));
         }
         m.instances.push(NlInstance {
             name: instance.name.clone(),
@@ -633,4 +655,28 @@ pub fn emit_with_states(
         stats.cell(&instance.cell, instance.area);
     }
     (m, stats)
+}
+
+/// Renders the shared structural representation with passive inout header directions.
+pub fn write_with_inouts(netlist: &NlModule, inouts: &[String]) -> String {
+    let text = rusteda_formats::verilog::write::write_netlist(netlist);
+    if inouts.is_empty() {
+        return text;
+    }
+    let mut rendered = String::with_capacity(text.len());
+    for (line, content) in text.split_inclusive('\n').enumerate() {
+        if line > 0
+            && netlist
+                .ports
+                .get(line - 1)
+                .is_some_and(|p| inouts.contains(&p.name))
+            && let Some(suffix) = content.strip_prefix("  input ")
+        {
+            rendered.push_str("  inout ");
+            rendered.push_str(suffix);
+        } else {
+            rendered.push_str(content);
+        }
+    }
+    rendered
 }

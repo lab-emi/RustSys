@@ -7,12 +7,13 @@
 use std::rc::Rc;
 use std::time::Instant;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use rusteda_formats::verilog::Span;
 use rusteda_formats::verilog::ast::{
     self, Direction, Expr, ExprKind, Item, ModuleItem, ParamKind, PortConn, PortList,
 };
 
+use super::hier::ArrayElement;
 use super::stmt::ident_expr;
 use super::types::Ty;
 use super::{EResult, ElabOptions, Elaborator, FuncDef, ScopeId, SigId, Symbol, TVal, TaskDef};
@@ -35,7 +36,7 @@ pub(crate) enum Ovr<'e> {
 #[derive(Debug, Clone)]
 pub(crate) struct PortInfo<'a> {
     pub name: String,
-    pub sig: SigId,
+    pub sig: Option<SigId>,
     pub dir: Direction,
     pub default: Option<&'a Expr>,
     pub span: Span,
@@ -159,11 +160,40 @@ impl<'a> Elaborator<'a> {
             .map(|(n, e)| (n.clone(), Ovr::Expr(e)))
             .collect();
         self.trace(format!("elaborating top module {top}"));
-        let ports = self.elab_module(scope, m, ovr)?;
+        let ports = self.elab_module(scope, m, ovr, None)?;
+        if let Some((path, overrides)) = self.defparams.iter().min_by_key(|(name, _)| *name) {
+            return Err(self.err(
+                "S0122",
+                overrides[0].2,
+                format!("defparam target '{path}' was not elaborated"),
+            ));
+        }
+        for task in std::mem::take(&mut self.pending) {
+            if self.aig.num_nodes() > self.limits.aig_nodes {
+                return Err(self.err("S0398", m.span, "elaboration AIG node budget reached"));
+            }
+            let result = match task {
+                super::hier::Pending::Item(scope, item) => self.behavior_item(scope, item),
+                super::hier::Pending::Connect {
+                    parent,
+                    child,
+                    ports,
+                    instance,
+                    array,
+                } => self.connect(parent, child, &ports, &instance.conns, instance.span, array),
+            };
+            if let Err(d) = result {
+                self.diags.push(d);
+            }
+        }
         for p in ports {
+            let Some(sig_id) = p.sig else { continue };
             let (packed, w) = {
-                let sig = &self.signals[p.sig as usize];
-                (sig.ty.is_packed(), sig.elem_width)
+                let sig = &self.signals[sig_id as usize];
+                (
+                    sig.ty.is_packed() && !sig.ty.is_unpacked_struct(),
+                    sig.elem_width,
+                )
             };
             if !packed {
                 return Err(self.err(
@@ -176,21 +206,24 @@ impl<'a> Elaborator<'a> {
                 ));
             }
             match p.dir {
-                Direction::Input => {
+                Direction::Input | Direction::Inout => {
+                    if p.dir == Direction::Inout {
+                        self.top_inouts.push(p.name.clone());
+                    }
                     let proc = self.new_proc("primary input", p.span);
                     for b in 0..w {
                         let l = self.aig.input();
                         self.top_input_nodes.insert(l.node());
-                        self.drive(p.sig, b, l, proc, p.span)?;
+                        self.drive(sig_id, b, l, proc, p.span)?;
                     }
-                    self.top_ports.push((p.name.clone(), p.sig, true));
+                    self.top_ports.push((p.name.clone(), sig_id, true));
                 }
-                Direction::Output => self.top_ports.push((p.name.clone(), p.sig, false)),
+                Direction::Output => self.top_ports.push((p.name.clone(), sig_id, false)),
                 _ => {
                     return Err(self.err(
                         "S0602",
                         p.span,
-                        format!("port '{}': inout and ref ports are not supported", p.name),
+                        format!("port '{}': ref ports are not supported", p.name),
                     ));
                 }
             }
@@ -202,6 +235,9 @@ impl<'a> Elaborator<'a> {
             self.signals.len(),
             self.aig.num_ands()
         ));
+        if self.aig.num_nodes() > self.limits.aig_nodes {
+            return Err(self.err("S0398", m.span, "elaboration AIG node budget reached"));
+        }
         self.finish_var_inits()
     }
 
@@ -263,14 +299,16 @@ impl<'a> Elaborator<'a> {
     }
 
     /// Elaborates a module body in `scope` and returns its ports in header order.
-    pub(crate) fn elab_module(
+    pub(super) fn elab_module(
         &mut self,
         scope: ScopeId,
         m: &'a ast::Module,
         mut ovr: Vec<(String, Ovr<'a>)>,
+        binding: Option<(ScopeId, &'a ast::Instance, Option<ArrayElement>)>,
     ) -> EResult<Vec<PortInfo<'a>>> {
         self.scopes[scope].nettype_none = m.default_nettype.as_deref() == Some("none");
         self.scopes[scope].module = Some(m.name.name.clone());
+        self.scopes[scope].is_interface = m.kind == ast::UnitKind::Interface;
         for i in &m.imports {
             self.scopes[scope].imports.push((
                 i.package.name.clone(),
@@ -288,15 +326,44 @@ impl<'a> Elaborator<'a> {
         }
         let mut ports: Vec<PortInfo<'a>> = Vec::new();
         if let PortList::Ansi(ps) = &m.ports {
-            for p in ps {
-                if p.interface.is_some() {
-                    return Err(self.err("S0103", p.span, "interface ports are not supported"));
-                }
-                let t = self.resolve_type(scope, &p.ty, true)?;
-                let t = self.apply_unpacked(scope, t, &p.unpacked)?;
-                let name = self.hier_name(scope, &p.name.name);
-                let sig = self.new_signal(name, t, p.net.is_some(), p.span)?;
-                self.declare(scope, &p.name.name, Symbol::Signal(sig), p.name.span)?;
+            let names: Vec<_> = ps.iter().map(|p| p.name.name.as_str()).collect();
+            let connections = binding
+                .map(|(_, i, _)| self.port_assignments(&names, &i.conns, i.span))
+                .transpose()?;
+            let mut last_interface = None;
+            for (index, p) in ps.iter().enumerate() {
+                let inherited = p.ty.is_implicit() && p.name.span.start == p.span.start;
+                let interface_spec =
+                    self.interface_port(scope, p)
+                        .or(if inherited { last_interface } else { None });
+                last_interface = interface_spec;
+                let sig = if let Some((interface, view)) = interface_spec {
+                    let Some((parent, _, array)) = binding else {
+                        return Err(self.err(
+                            "S0136",
+                            p.span,
+                            "top-level interface ports need a wrapper with explicit signal ports",
+                        ));
+                    };
+                    let connections = connections.as_ref().expect("binding has connections");
+                    let expr = self
+                        .port_connection(parent, connections, index, &p.name.name, p.span)?
+                        .ok_or_else(|| {
+                            self.err("S0136", p.span, "an interface port is unconnected")
+                        })?;
+                    self.bind_interface(scope, parent, p, (interface, view), &expr, array)?;
+                    None
+                } else {
+                    let t = self.resolve_type(scope, &p.ty, true)?;
+                    let t = self.apply_unpacked(scope, t, &p.unpacked)?;
+                    let name = self.hier_name(scope, &p.name.name);
+                    let sig = self.new_signal(name, t, p.net.is_some(), p.span)?;
+                    self.declare(scope, &p.name.name, Symbol::Signal(sig), p.name.span)?;
+                    if p.dir == Direction::Inout {
+                        self.inout_sigs.insert(sig);
+                    }
+                    Some(sig)
+                };
                 ports.push(PortInfo {
                     name: p.name.name.clone(),
                     sig,
@@ -391,9 +458,12 @@ impl<'a> Elaborator<'a> {
                     .external
                     .as_ref()
                     .map_or(id.name.clone(), |x| x.name.clone());
+                if dir == Direction::Inout {
+                    self.inout_sigs.insert(sig);
+                }
                 ports.push(PortInfo {
                     name: ext,
-                    sig,
+                    sig: Some(sig),
                     dir,
                     default: None,
                     span: p.span,
@@ -473,6 +543,28 @@ impl<'a> Elaborator<'a> {
                     ));
                 }
             }
+            ModuleItem::Modport(ports) => {
+                if !self.scopes[scope].is_interface {
+                    return Err(self.err(
+                        "S0136",
+                        ports.first().map_or(Span::default(), |p| p.span),
+                        "modport outside an interface",
+                    ));
+                }
+                for port in ports {
+                    if self.scopes[scope]
+                        .modports
+                        .insert(port.name.name.clone(), port)
+                        .is_some()
+                    {
+                        return Err(self.err(
+                            "S0136",
+                            port.span,
+                            format!("duplicate modport '{}'", port.name.name),
+                        ));
+                    }
+                }
+            }
             ModuleItem::Function(f) => {
                 let def = Rc::new(FuncDef { decl: f, scope });
                 self.declare(scope, &f.name.name, Symbol::Func(def), f.name.span)?;
@@ -487,12 +579,26 @@ impl<'a> Elaborator<'a> {
                 }
             }
             ModuleItem::Data(d) => {
-                if d.is_const {
-                    return Err(self.err("S0107", d.span, "const variables are not supported"));
-                }
                 let base = self.resolve_type(scope, &d.ty, true)?;
                 for dc in &d.decls {
                     let t = self.apply_unpacked(scope, base.clone(), &dc.dims)?;
+                    if d.is_const {
+                        let init = dc.init.as_ref().ok_or_else(|| {
+                            self.err(
+                                "S0107",
+                                dc.name.span,
+                                "const variable requires an initializer",
+                            )
+                        })?;
+                        let value = self.eval_const(scope, init, Some(&t))?;
+                        self.declare(
+                            scope,
+                            &dc.name.name,
+                            Symbol::Const(Rc::new(value)),
+                            dc.name.span,
+                        )?;
+                        continue;
+                    }
                     let name = self.hier_name(scope, &dc.name.name);
                     let is_net = d.net.is_some();
                     if matches!(
@@ -557,10 +663,32 @@ impl<'a> Elaborator<'a> {
         scope: ScopeId,
         items: &[&'a ModuleItem],
     ) -> EResult<()> {
-        self.declare_implicit_nets(scope, items)?;
         for it in items {
-            if let Err(d) = self.behavior_item(scope, it) {
-                self.diags.push(d);
+            if let ModuleItem::Defparam(span) = it {
+                self.collect_defparam(scope, *span)?;
+            }
+        }
+        self.declare_implicit_nets(scope, items)?;
+        // Interface instances must exist before binding any module's interface ports.
+        let is_interface = |it: &ModuleItem, modules: &FxHashMap<String, &ast::Module>| matches!(it, ModuleItem::Instance(i) if modules.get(&i.module.name).is_some_and(|m| m.kind == ast::UnitKind::Interface));
+        for it in items {
+            if is_interface(it, &self.modules) {
+                self.behavior_item(scope, it)?;
+            }
+        }
+        for it in items {
+            match it {
+                ModuleItem::Instance(_) if is_interface(it, &self.modules) => {}
+                ModuleItem::Instance(_)
+                | ModuleItem::GenFor(_)
+                | ModuleItem::GenIf(_)
+                | ModuleItem::GenCase(_)
+                | ModuleItem::GenBlock(_) => {
+                    if let Err(d) = self.behavior_item(scope, it) {
+                        self.diags.push(d);
+                    }
+                }
+                _ => self.pending.push(super::hier::Pending::Item(scope, it)),
             }
         }
         Ok(())
@@ -569,6 +697,15 @@ impl<'a> Elaborator<'a> {
     /// Implicit 1-bit nets for undeclared names used as continuous-assignment targets or port
     /// connections (IEEE 1800-2017 6.10).
     fn declare_implicit_nets(&mut self, scope: ScopeId, items: &[&'a ModuleItem]) -> EResult<()> {
+        let instances: FxHashSet<&str> = items
+            .iter()
+            .filter_map(|item| match item {
+                ModuleItem::Instance(i) => Some(i.instances.iter()),
+                _ => None,
+            })
+            .flatten()
+            .map(|instance| instance.name.name.as_str())
+            .collect();
         let mut names: Vec<&ast::Ident> = Vec::new();
         fn from_expr<'x>(e: &'x Expr, out: &mut Vec<&'x ast::Ident>) {
             match &e.kind {
@@ -601,7 +738,7 @@ impl<'a> Elaborator<'a> {
             }
         }
         for n in names {
-            if self.lookup(scope, &n.name).is_none() {
+            if self.lookup(scope, &n.name).is_none() && !instances.contains(n.name.as_str()) {
                 if self.scopes[scope].nettype_none {
                     return Err(self.err(
                         "S0106",
@@ -625,7 +762,7 @@ impl<'a> Elaborator<'a> {
                     self.cont_assign(scope, &a.lhs, &a.rhs, proc, a.span)?;
                 }
             }
-            ModuleItem::Data(d) => {
+            ModuleItem::Data(d) if !d.is_const => {
                 for dc in &d.decls {
                     let Some(init) = &dc.init else { continue };
                     let target = ident_expr(&dc.name);
@@ -713,9 +850,6 @@ impl<'a> Elaborator<'a> {
                         ));
                     }
                 }
-            }
-            ModuleItem::Defparam(sp) => {
-                return Err(self.err("S0122", *sp, "defparam is not supported (SYNTH-REQ-0122)"));
             }
             ModuleItem::Ignored { what, span } => self.note_once(what, *span),
             ModuleItem::Unsupported { what, span } => {

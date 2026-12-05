@@ -9,6 +9,7 @@ pub use crate::electrical::{
     Report as ElectricalReport, SearchEffort, StopReason, StopRule, refine_corners,
 };
 pub use crate::estimate::{NetlistEstimate, netlist_estimate};
+pub use crate::lint;
 pub use crate::map::MapBackend;
 pub use crate::map::library::CellLib;
 pub use crate::{

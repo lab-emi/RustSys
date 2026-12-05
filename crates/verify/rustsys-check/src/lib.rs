@@ -14,6 +14,7 @@ mod corr;
 mod discover;
 mod export_options;
 mod gateref;
+pub use gateref::netlist_reference;
 pub mod lfunc;
 pub mod liberty;
 pub mod netlist;
@@ -201,6 +202,11 @@ pub struct CheckReport {
     pub verdict: Verdict,
     pub outputs_checked: usize,
     pub state_pairs_checked: usize,
+    /// Number of bit bindings that use the complement of the physical state.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub inverted_state_pairs: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub encoded_state_bits: usize,
     #[serde(default)]
     pub after_reset: Vec<(String, bool)>,
     /// Explicit permission to select otherwise unspecified unreset flop initial states.
@@ -272,6 +278,10 @@ fn source_fields(kind: Option<Kind>, opts: &CheckOptions) -> (Option<String>, Op
     )
 }
 
+fn is_zero(x: &usize) -> bool {
+    *x == 0
+}
+
 impl CheckReport {
     /// The report of a check that stopped early (CHECK-REQ-0002): `error` with the reason, or the
     /// budget that ran out with the differences found before, `not-equivalent` when there are
@@ -307,6 +317,8 @@ impl CheckReport {
             verdict,
             outputs_checked: 0,
             state_pairs_checked: 0,
+            inverted_state_pairs: 0,
+            encoded_state_bits: 0,
             after_reset: opts.after_reset.clone(),
             uninitialized_dont_care: opts.uninitialized_dont_care,
             assume_full_case: opts.assume_full_case,
@@ -683,11 +695,66 @@ fn run(
         &model.states,
         frozen,
     )?;
+    compare(
+        &c, &model, &nm, opts, kind, declared, t0, ctx, &phase, &mut mark, None,
+    )
+}
+
+/// Proves already-built transition relations in one circuit. Matching port bits
+/// must refer to the same free circuit variable on both sides. A state map is
+/// discovered and proved in memory when `discovery` is supplied.
+pub fn check_models(
+    c: &Circuit,
+    model: &rtl::RtlModel,
+    nm: &netlist::NetModel,
+    opts: &CheckOptions,
+    discovery: Option<&ObligationExport>,
+) -> CheckReport {
+    let t0 = Instant::now();
+    let mut mark = |_: &'static str, _: Option<&'static str>| sat::checkpoint();
+    match compare(
+        c,
+        model,
+        nm,
+        opts,
+        Kind::Rtl,
+        Vec::new(),
+        t0,
+        Ctx::NONE,
+        &|_| {},
+        &mut mark,
+        discovery,
+    ) {
+        Ok(result) => result,
+        Err(Stop::Cancelled) => CheckReport::stopped(
+            Stop::Undecided("proof deadline reached".into()),
+            vec![],
+            opts,
+            t0,
+        ),
+        Err(stop) => CheckReport::stopped(stop, vec![], opts, t0),
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn compare(
+    c: &Circuit,
+    model: &rtl::RtlModel,
+    nm: &netlist::NetModel,
+    opts: &CheckOptions,
+    kind: Kind,
+    declared: Vec<(String, bool)>,
+    t0: Instant,
+    ctx: Ctx<'_>,
+    phase: &dyn Fn(&str),
+    mark: &mut dyn FnMut(&'static str, Option<&'static str>) -> Result<(), Cancelled>,
+    discovery: Option<&ObligationExport>,
+) -> Result<CheckReport, Stop> {
     phase("netlist model built");
     mark("netlist", Some("simulate"))?;
     let mut mismatches = Vec::new();
     // Ports (CHECK-REQ-0030): name, direction and width; the order is not compared.
-    if let Some(m) = port_difference(&model, &nm) {
+    if let Some(m) = port_difference(model, nm) {
         mismatches.push(m);
     }
     if opts.obligation_export.is_some() && !mismatches.is_empty() {
@@ -695,7 +762,7 @@ fn run(
             "cannot export CEC obligations for mismatched RTL/netlist interfaces".into(),
         ));
     }
-    let pulse = reset::pulse(&model, &opts.after_reset)?;
+    let pulse = reset::pulse(model, &opts.after_reset)?;
     let control_roots: Vec<_> = model
         .states
         .iter()
@@ -707,20 +774,19 @@ fn run(
         .into_iter()
         .collect();
     let setting = corr::Setting {
-        c: &c,
-        model: &model,
-        nm: &nm,
+        c,
+        model,
+        nm,
         pulse: &pulse,
         control_vars: &control_vars,
         uninitialized_dont_care: opts.uninitialized_dont_care,
-        initial_state_map: opts
-            .obligation_export
-            .as_ref()
-            .is_some_and(|export| export.initial_state_map),
+        initial_state_map: discovery
+            .or(opts.obligation_export.as_ref())
+            .is_some_and(|options| options.initial_state_map),
     };
     // State correspondence: names first (CHECK-REQ-0031), then discovery (CHECK-REQ-0032) when
     // an element has no named counterpart or a cut point refutes an obligation.
-    let mut named = if opts.obligation_export.is_some() {
+    let mut named = if opts.obligation_export.is_some() || discovery.is_some() {
         corr::by_name_for_export(&setting)?
     } else {
         corr::by_name(&setting)?
@@ -738,8 +804,8 @@ fn run(
     // Candidate valid-code invariants (state map): added to the proof only when a refuted
     // obligation needs one, and then proved.
     let mut invariant_candidates: Vec<corr::Encoding> = Vec::new();
-    if let Some(export) = &opts.obligation_export
-        && !named.unused.is_empty()
+    if let Some(export) = discovery.or(opts.obligation_export.as_ref())
+        && (!named.unused.is_empty() || discovery.is_some() && !named.unmatched.is_empty())
     {
         let excluded = corr::excluded_relations(&setting, &export.excluded_relations)?;
         let proposed = discover::for_export(&setting, &named, opts.seed, export, &excluded, ctx)?;
@@ -816,6 +882,7 @@ fn run(
     let mut searched = false;
     let mut excluded: HashSet<(usize, Relation)> = HashSet::new();
     let search = |excluded: &HashSet<(usize, Relation)>| -> Result<Vec<(usize, Relation)>, Stop> {
+        sat::checkpoint()?;
         let rels = discover::discover(&setting, &named, opts.seed, excluded, ctx)?;
         phase(&format!("discovered {} state relations", rels.len()));
         Ok(rels)
@@ -825,12 +892,12 @@ fn run(
         searched = true;
     }
     let mut models = attempt::Models {
-        model: &model,
-        nm: &nm,
+        model,
+        nm,
         pulse: &pulse,
-        invariant_candidates: Vec::new(),
+        invariant_candidates,
+        native_state_map: discovery.is_some(),
     };
-    models.invariant_candidates = invariant_candidates;
     let mut retries = 0;
     // The repetition limit of discovery ends the check undecided, unless a port difference
     // already decides it (CHECK-REQ-0002, CHECK-REQ-0032).
@@ -873,9 +940,7 @@ fn run(
         }
         let mut work = c.clone();
         let stop = !searched && !corr.unmatched.is_empty();
-        match attempt::prove(
-            &mut work, &models, &corr, opts, stop, &mut mark, &phase, ctx,
-        )? {
+        match attempt::prove(&mut work, &models, &corr, opts, stop, mark, phase, ctx)? {
             attempt::Outcome::CutPoints => {
                 discovered = search(&excluded)?;
                 searched = true;
@@ -890,11 +955,22 @@ fn run(
                 phase(&format!(
                     "{} valid-code invariants needed by refuted obligations: {}",
                     added.len(),
-                    added.iter().map(|e| e.variable.as_str()).collect::<Vec<_>>().join(", ")
+                    added
+                        .iter()
+                        .map(|e| e.variable.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ));
                 invariants.extend(added);
             }
             attempt::Outcome::Proved(p) => {
+                if discovery.is_some() && !corr.encodings.is_empty() && !p.mismatches.is_empty() {
+                    // A refuted proposed encoding is not a trace from reset.
+                    return Ok(at_limit(
+                        "a proposed reset-reachable state invariant was refuted".into(),
+                        mismatches,
+                    ));
+                }
                 // A discovered relation that the proof rejects is excluded, and discovery and
                 // proof run again (CHECK-REQ-0032).
                 let failed: HashSet<&str> = p.mismatches.iter().map(|m| m.name.as_str()).collect();
@@ -978,6 +1054,20 @@ fn run(
         verdict,
         outputs_checked: proved.outputs_checked,
         state_pairs_checked: proved.pairs,
+        inverted_state_pairs: if discovery.is_some() {
+            corr.paired
+                .iter()
+                .flatten()
+                .filter(|(_, inversion)| *inversion)
+                .count()
+        } else {
+            0
+        },
+        encoded_state_bits: if discovery.is_some() {
+            corr.encodings.iter().map(|entry| entry.rtl.len()).sum()
+        } else {
+            0
+        },
         equivalent_states_checked: corr
             .equivalents
             .iter()
@@ -1033,7 +1123,7 @@ fn run(
         .map(|&(si, rel)| {
             (
                 model.states[si].name.clone(),
-                corr::describe(&model, &nm, rel),
+                corr::describe(model, nm, rel),
             )
         })
         .collect(),

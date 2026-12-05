@@ -594,6 +594,7 @@ dependencies = [
  "rustsys-check",
  "rustsys-defects",
  "rustsys-fixtures",
+ "rustsys-lec",
  "serde",
  "serde_json",
 ]
@@ -610,6 +611,16 @@ name = "rustsys-fixtures"
 version = "0.1.0"
 dependencies = [
  "rusteda-formats",
+]
+
+[[package]]
+name = "rustsys-lec"
+version = "0.1.0"
+dependencies = [
+ "rusteda-formats",
+ "rustsys",
+ "rustsys-check",
+ "serde",
 ]
 
 [[package]]

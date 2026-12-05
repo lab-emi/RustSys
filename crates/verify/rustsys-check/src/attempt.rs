@@ -58,6 +58,7 @@ pub struct Models<'a> {
     pub pulse: &'a HashMap<u32, bool>,
     /// Candidate valid-code invariants not yet in the correspondence (state map only).
     pub invariant_candidates: Vec<crate::corr::Encoding>,
+    pub native_state_map: bool,
 }
 
 /// Runs one attempt on `c`, which it constrains with the correspondence. `mark` ends a phase and
@@ -123,7 +124,7 @@ pub fn prove(
     let mut obs: Vec<Obligation> = Vec::new();
     // Re-encoded registers (state map only): elements defined from the RTL register, with the
     // valid-code invariant's base, step and element obligations.
-    if !corr.encodings.is_empty() && opts.obligation_export.is_none() {
+    if !corr.encodings.is_empty() && opts.obligation_export.is_none() && !m.native_state_map {
         return Err(Stop::Internal(
             "re-encoded registers outside an obligation export".into(),
         ));
@@ -154,10 +155,11 @@ pub fn prove(
         }
     }
     let mut pairs = 0;
-    let state_map = opts
-        .obligation_export
-        .as_ref()
-        .is_some_and(|export| export.initial_state_map);
+    let state_map = m.native_state_map
+        || opts
+            .obligation_export
+            .as_ref()
+            .is_some_and(|export| export.initial_state_map);
     for (si, st) in model.states.iter().enumerate() {
         if let Some(value) = corr.constants[si] {
             obs.push(Obligation {
@@ -303,7 +305,10 @@ pub fn prove(
     // A register under a valid-code invariant is quantified through fresh inputs (`encoded`).
     for (enc, inputs) in corr.encodings.iter().zip(&canonical) {
         for (&si, &p) in enc.rtl.iter().zip(inputs) {
-            names.insert(p, format!("{} (canonical code input)", model.states[si].name));
+            names.insert(
+                p,
+                format!("{} (canonical code input)", model.states[si].name),
+            );
         }
     }
     for v in &order {
@@ -333,9 +338,10 @@ pub fn prove(
             || (!state_map
                 && (map_relations > 0
                     || !corr.encodings.is_empty()
-                    || corr.discovered.iter().any(|(_, relation)| {
-                        !matches!(relation, crate::corr::Relation::Cell(..))
-                    })))
+                    || corr
+                        .discovered
+                        .iter()
+                        .any(|(_, relation)| !matches!(relation, crate::corr::Relation::Cell(..)))))
             || !mismatches.is_empty()
             || owned + encoded != nm.seq.len()
             || pairs != owned + corr.equivalents.len()
@@ -386,8 +392,15 @@ pub fn prove(
             selfcheck(c, &obs, &order, &frees, &names, opts);
         }
         if !m.invariant_candidates.is_empty() {
-            let needed =
-                encoded::needed(c, &obs, &order, &frees, model, &m.invariant_candidates, opts.seed);
+            let needed = encoded::needed(
+                c,
+                &obs,
+                &order,
+                &frees,
+                model,
+                &m.invariant_candidates,
+                opts.seed,
+            );
             if !needed.is_empty() {
                 return Ok(Outcome::Invariants(needed));
             }
@@ -420,12 +433,40 @@ pub fn prove(
         order.len(),
         frees.len()
     ));
+    if m.native_state_map && !m.invariant_candidates.is_empty() {
+        let needed = encoded::needed(
+            c,
+            &obs,
+            &order,
+            &frees,
+            model,
+            &m.invariant_candidates,
+            opts.seed,
+        );
+        if !needed.is_empty() {
+            return Ok(Outcome::Invariants(needed));
+        }
+    }
     // Random simulation (CHECK-REQ-0043).
     let mut rng = Rng(opts.seed);
     let mut failed = vec![false; obs.len()];
     let mut vals = Vec::new();
-    for _ in 0..opts.sim_rounds {
-        let words: HashMap<u32, u64> = frees.iter().map(|v| (*v, rng.next())).collect();
+    for round in 0..opts.sim_rounds {
+        crate::sat::checkpoint()?;
+        let words: HashMap<u32, u64> = frees
+            .iter()
+            .enumerate()
+            .map(|(index, v)| {
+                let pattern = if m.native_state_map && round == 0 {
+                    // Lane 0 and 1 use all zeroes and all ones; the other lanes
+                    // toggle a single input from zero, across the interface.
+                    2 | if index < 62 { 1u64 << (index + 2) } else { 0 }
+                } else {
+                    rng.next()
+                };
+                (*v, pattern)
+            })
+            .collect();
         c.eval_dense(&order, &|v| words.get(&v).copied().unwrap_or(0), &mut vals);
         for (i, o) in obs.iter().enumerate() {
             if failed[i] {
@@ -484,6 +525,7 @@ pub fn prove(
     for (done, &i) in open.iter().enumerate() {
         // A cancel stops between proofs (JOB-REQ-0006).
         ctx.checkpoint()?;
+        crate::sat::checkpoint()?;
         ctx.progress("prove", done as u64, open.len() as u64);
         let o = &obs[i];
         if opts.verbose && (done < 4 || done % (open.len() / 8).max(1) == 0) {
@@ -588,7 +630,14 @@ fn selfcheck(
             .iter()
             .map(|v| {
                 let (a, b, c) = (rng.next(), rng.next(), rng.next());
-                (*v, match round % 4 { 1 => a | b | c, 3 => a & b & c, _ => a })
+                (
+                    *v,
+                    match round % 4 {
+                        1 => a | b | c,
+                        3 => a & b & c,
+                        _ => a,
+                    },
+                )
             })
             .collect();
         c.eval_dense(order, &|v| words.get(&v).copied().unwrap_or(0), &mut vals);
@@ -611,7 +660,16 @@ fn selfcheck(
                     .collect();
                 let base: HashMap<u32, u64> = frees
                     .iter()
-                    .map(|v| (*v, if (words[v] >> k) & 1 == 1 { u64::MAX } else { 0 }))
+                    .map(|v| {
+                        (
+                            *v,
+                            if (words[v] >> k) & 1 == 1 {
+                                u64::MAX
+                            } else {
+                                0
+                            },
+                        )
+                    })
                     .collect();
                 let mut shown = Vec::new();
                 let mut lane_vals = Vec::new();
@@ -622,7 +680,8 @@ fn selfcheck(
                     }
                     c.eval_dense(order, &|v| w.get(&v).copied().unwrap_or(0), &mut lane_vals);
                     let bad = Circuit::value_dense(o.assume, &lane_vals)
-                        & (Circuit::value_dense(o.a, &lane_vals) ^ Circuit::value_dense(o.b, &lane_vals));
+                        & (Circuit::value_dense(o.a, &lane_vals)
+                            ^ Circuit::value_dense(o.b, &lane_vals));
                     for (j, v) in chunk.iter().enumerate() {
                         if (bad >> (j + 1)) & 1 == 0 {
                             shown.push(format!("{}={}", names[v], base[v] & 1));

@@ -142,11 +142,12 @@ impl<'a> Elaborator<'a> {
         // Element values to write, one per selected element (sub-arrays) or one packed value.
         let elem_vals: Vec<Bv> = match val {
             TVal::Packed(v, _) => vec![v],
+            TVal::Unpacked(vs, _) if p.width != 0 => vec![vs.into_iter().flatten().collect()],
             TVal::Unpacked(vs, _) => vs,
         };
         match &p.elem {
             ElemSel::Static { base, len } => {
-                if elem_vals.len() == 1 && *len >= 1 && p.ty.is_packed() {
+                if elem_vals.len() == 1 && *len >= 1 && p.width != 0 {
                     self.write_elem(
                         (p.var, *base),
                         &p.lo,
@@ -190,7 +191,7 @@ impl<'a> Elaborator<'a> {
                         } else {
                             &elem_vals[j as usize]
                         };
-                        let (lo, w) = if *stride == 1 {
+                        let (lo, w) = if *stride == 1 && p.width != 0 {
                             (p.lo.clone(), p.width)
                         } else {
                             (Pos::Const(Some(0)), v.len() as u32)
@@ -796,11 +797,18 @@ impl<'a> Elaborator<'a> {
     /// Converts a value to a target type with assignment semantics.
     pub(crate) fn convert(&mut self, v: TVal, t: &Ty, span: Span) -> EResult<TVal> {
         match (v, t.is_packed()) {
+            (TVal::Packed(b, vt), true) if vt.is_unpacked_struct() || t.is_unpacked_struct() => {
+                if vt == *t {
+                    Ok(TVal::Packed(b, t.clone()))
+                } else {
+                    Err(self.err("S0234", span, "incompatible unpacked structure assignment"))
+                }
+            }
             (TVal::Packed(b, vt), true) => {
                 let w = t.width() as usize;
                 Ok(TVal::Packed(bits::resize(&b, w, vt.is_signed()), t.clone()))
             }
-            (TVal::Unpacked(es, _), false) if es.len() as u32 == t.element_count() => {
+            (TVal::Unpacked(es, source), false) if source.same_array_shape(t) => {
                 Ok(TVal::Unpacked(es, t.clone()))
             }
             _ => Err(self.err("S0234", span, "value does not match the declared type")),

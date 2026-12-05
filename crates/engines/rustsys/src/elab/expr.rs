@@ -83,6 +83,9 @@ impl<'a> Elaborator<'a> {
     /// Context-determined evaluation to `w` bits with propagated signedness `s`.
     pub(crate) fn eval(&mut self, scope: ScopeId, e: &Expr, w: u32, s: bool) -> EResult<Bv> {
         let wu = w as usize;
+        if wu > self.limits.aig_nodes || self.aig.num_nodes() > self.limits.aig_nodes {
+            return Err(self.err("S0398", e.span, "elaboration AIG node budget reached"));
+        }
         Ok(match &e.kind {
             ExprKind::Number(l) => {
                 let b = l.bits().map_err(|m| self.err("S0130", e.span, m))?;
@@ -696,12 +699,17 @@ impl<'a> Elaborator<'a> {
     /// Evaluates an expression in an assignment-like context with target type `target`.
     pub(crate) fn eval_assign(&mut self, scope: ScopeId, e: &Expr, target: &Ty) -> EResult<TVal> {
         if let ExprKind::Pattern { .. } = &e.kind {
-            return self.eval_pattern(scope, e, target);
+            let value = self.eval_pattern(scope, e, target)?;
+            return self.convert(value, target, e.span);
         }
         // The operands of a conditional operator in an assignment-like context take the target
         // type, so that untyped assignment patterns may appear there (SYNTH-REQ-0222).
         if let ExprKind::Cond(c, a, b) = &e.kind {
-            if needs_target(a) || needs_target(b) || !target.is_packed() {
+            if needs_target(a)
+                || needs_target(b)
+                || !target.is_packed()
+                || target.is_unpacked_struct()
+            {
                 let sel = self.eval_bool(scope, c)?;
                 let va = self.eval_assign(scope, a, target)?;
                 let vb = self.eval_assign(scope, b, target)?;
@@ -720,24 +728,9 @@ impl<'a> Elaborator<'a> {
                 });
             }
         }
-        if !target.is_packed() {
+        if !target.is_packed() || target.is_unpacked_struct() {
             let v = self.eval_typed(scope, e)?;
-            return match v {
-                TVal::Unpacked(elems, _) if elems.len() as u32 == target.element_count() => {
-                    let (_, et) = target.unpacked_dims();
-                    let ew = et.width() as usize;
-                    let elems = elems
-                        .into_iter()
-                        .map(|x| bits::resize(&x, ew, false))
-                        .collect();
-                    Ok(TVal::Unpacked(elems, target.clone()))
-                }
-                _ => Err(self.err(
-                    "S0165",
-                    e.span,
-                    "value does not match the unpacked array shape of the target",
-                )),
-            };
+            return self.convert(v, target, e.span);
         }
         let tw = target.width();
         let et = self.packed_ty(scope, e)?;

@@ -10,6 +10,7 @@
 use rusteda_formats::verilog::ast::{BinOp, CastTarget, Expr, ExprKind, SliceKind, UnOp};
 use rusteda_formats::verilog::number::Bit4;
 
+use super::SumEncoding;
 use super::size::{Sz, konst_i64, konst_u64};
 use super::ty::{Packed, Ty, index_at, offset};
 use super::{Builder, Name, R, Val};
@@ -39,6 +40,9 @@ impl<'a> Builder<'a> {
     /// Evaluates `e` (annotated by `sz`) in a context of width `cw` and signedness `cs`.
     pub(crate) fn ev(&mut self, sc: usize, e: &Expr, sz: &Sz, cw: u32, cs: bool) -> R<Vec<B>> {
         let w = cw as usize;
+        if self.c.defs.len().max(w) > self.max_definitions {
+            return self.undecided(e.span, "reference circuit definition budget reached");
+        }
         Ok(match &e.kind {
             ExprKind::Number(l) => {
                 let bits = l.bits().map_err(|m| format!("{}: {m}", self.loc(e.span)))?;
@@ -108,6 +112,50 @@ impl<'a> Builder<'a> {
                         };
                         self.ext(&[r], w, false)
                     }
+                }
+            }
+            ExprKind::Binary(BinOp::Add, ..)
+                if self.sum_encoding != SumEncoding::Ripple && (8..=512).contains(&cw) =>
+            {
+                let mut nodes = vec![(e, sz)];
+                let mut rows = Vec::new();
+                while let Some((term, size)) = nodes.pop() {
+                    if let ExprKind::Binary(BinOp::Add, lhs, rhs) = &term.kind {
+                        nodes.push((rhs, &size.k[1]));
+                        nodes.push((lhs, &size.k[0]));
+                    } else {
+                        let row = self.ev(sc, term, size, cw, cs)?;
+                        let resolved = row
+                            .iter()
+                            .map(|lit| match lit {
+                                B::V(v) => match self.c.defs[*v as usize] {
+                                    crate::circ::Def::Alias(alias) => alias,
+                                    _ => *lit,
+                                },
+                                _ => *lit,
+                            })
+                            .collect::<Vec<_>>();
+                        if self.sum_encoding == SumEncoding::Rows
+                            && let Some(pair) = self.addend_pairs.get(&resolved)
+                        {
+                            rows.extend(pair.iter().cloned());
+                        } else {
+                            rows.push(row);
+                        }
+                    }
+                }
+                if self.sum_encoding == SumEncoding::Columns {
+                    let mut columns = vec![Vec::new(); w];
+                    for row in rows {
+                        for (column, literal) in columns.iter_mut().zip(row) {
+                            if literal != B::F {
+                                column.push(literal);
+                            }
+                        }
+                    }
+                    self.w_columns(columns)
+                } else {
+                    self.w_sum_rows(rows)
                 }
             }
             ExprKind::Binary(op, a, b) => self.ev_binary(sc, *op, a, b, sz, cw, cs, e)?,

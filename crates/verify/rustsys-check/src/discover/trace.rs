@@ -92,6 +92,7 @@ fn force(q: u64, f0: u64, f1: u64) -> u64 {
 
 impl Sim<'_, '_> {
     fn eval(&mut self) -> Result<(), Stop> {
+        crate::sat::checkpoint()?;
         if let Some(left) = self.remaining.as_mut() {
             let work = self.order.len() as u64;
             if work > *left {

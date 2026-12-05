@@ -30,7 +30,9 @@ impl Range {
     }
 
     pub fn len(&self) -> u32 {
-        (self.left - self.right).unsigned_abs() as u32 + 1
+        u32::try_from(self.left.abs_diff(self.right))
+            .unwrap_or(u32::MAX)
+            .saturating_add(1)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -44,11 +46,7 @@ impl Range {
         if i < lo || i > hi {
             return None;
         }
-        Some(if self.left >= self.right {
-            (i - self.right) as u32
-        } else {
-            (self.right - i) as u32
-        })
+        u32::try_from(i.abs_diff(self.right)).ok()
     }
 
     /// Position of index `i` counted from the left bound (unpacked element order).
@@ -101,9 +99,10 @@ pub enum Ty {
         range: Range,
         signed: bool,
     },
-    /// Packed structure or union.
+    /// Structure or union, laid out as a fixed vector for storage.
     Struct {
         fields: Rc<Vec<Field>>,
+        packed: bool,
         signed: bool,
         union: bool,
     },
@@ -132,6 +131,38 @@ impl Ty {
         !matches!(self, Ty::Unpacked { .. })
     }
 
+    pub fn is_unpacked_struct(&self) -> bool {
+        matches!(self, Ty::Struct { packed: false, .. })
+    }
+
+    /// Fixed-size unpacked array assignment matches each dimension by position.
+    pub(crate) fn same_array_shape(&self, other: &Ty) -> bool {
+        match (self, other) {
+            (Ty::Unpacked { range: a, elem: x }, Ty::Unpacked { range: b, elem: y }) => {
+                a.len() == b.len() && x.same_array_shape(y)
+            }
+            (
+                Ty::Vector {
+                    range: a,
+                    elem: x,
+                    signed: s,
+                },
+                Ty::Vector {
+                    range: b,
+                    elem: y,
+                    signed: t,
+                },
+            ) => a.len() == b.len() && s == t && x.same_array_shape(y),
+            _ => self == other,
+        }
+    }
+
+    /// Bit storage for a fixed aggregate, including unpacked members.
+    pub(crate) fn storage_width(&self) -> u32 {
+        let (_, element) = self.unpacked_dims();
+        self.element_count().saturating_mul(element.width())
+    }
+
     /// Packed width in bits (0 for unpacked types).
     pub fn width(&self) -> u32 {
         match self {
@@ -141,7 +172,9 @@ impl Ty {
                 if *union {
                     fields.iter().map(|f| f.ty.width()).max().unwrap_or(0)
                 } else {
-                    fields.iter().map(|f| f.ty.width()).sum()
+                    fields
+                        .iter()
+                        .fold(0u32, |n, f| n.saturating_add(f.ty.storage_width()))
                 }
             }
             Ty::Enum { base, .. } => base.width(),
@@ -166,8 +199,14 @@ impl Ty {
                 range: *range,
                 signed: s,
             },
-            Ty::Struct { fields, union, .. } => Ty::Struct {
+            Ty::Struct {
+                fields,
+                union,
+                packed,
+                ..
+            } => Ty::Struct {
                 fields: fields.clone(),
+                packed: *packed,
                 signed: s,
                 union: *union,
             },
@@ -188,8 +227,13 @@ impl Ty {
 
     /// Number of packed elements of an (unpacked) array type; 1 for packed types.
     pub fn element_count(&self) -> u32 {
-        let (dims, _) = self.unpacked_dims();
-        dims.iter().map(Range::len).product::<u32>().max(1)
+        let mut count = 1u32;
+        let mut ty = self;
+        while let Ty::Unpacked { range, elem } = ty {
+            count = count.saturating_mul(range.len());
+            ty = elem;
+        }
+        count
     }
 
     /// Selectable dimension of this type for an index expression: the range and element type.
@@ -198,6 +242,7 @@ impl Ty {
         match self {
             Ty::Vector { elem, range, .. } => Some((*range, (**elem).clone())),
             Ty::Unpacked { elem, range } => Some((*range, (**elem).clone())),
+            Ty::Struct { packed: false, .. } => None,
             Ty::Struct { .. } | Ty::Enum { .. } | Ty::Bit { .. } => {
                 let w = self.width();
                 Some((Range::down(w), Ty::Bit { signed: false }))
@@ -225,14 +270,14 @@ pub fn layout_struct(members: Vec<(String, Ty)>, union: bool) -> Vec<Field> {
     let mut fields = Vec::with_capacity(members.len());
     let mut offset = 0u32;
     for (name, ty) in members.into_iter().rev() {
-        let w = ty.width();
+        let w = ty.storage_width();
         fields.push(Field {
             name,
             ty,
             offset: if union { 0 } else { offset },
         });
         if !union {
-            offset += w;
+            offset = offset.saturating_add(w);
         }
     }
     fields.reverse();

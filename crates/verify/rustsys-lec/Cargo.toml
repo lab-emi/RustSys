@@ -1,0 +1,19 @@
+[package]
+name = "rustsys-lec"
+description = "Bounded formal equivalence checking of RTL and structural netlists"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+rusteda-formats.workspace = true
+rustsys.workspace = true
+rustsys-check.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

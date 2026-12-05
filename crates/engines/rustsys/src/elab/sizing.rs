@@ -99,29 +99,27 @@ impl<'a> Elaborator<'a> {
                 packed,
                 members,
             } => {
-                if !packed {
-                    return Err(self.err(
-                        "S0114",
-                        dt.span,
-                        "unpacked structures and unions are not supported",
-                    ));
+                if !packed && *union {
+                    return Err(self.err("S0114", dt.span, "unpacked unions are not supported"));
                 }
                 let mut fs = Vec::new();
                 for m in members {
                     let t = self.resolve_type(scope, &m.ty, declare_enums)?;
                     for (n, dims) in &m.names {
-                        if !dims.is_empty() {
+                        let field = self.apply_unpacked(scope, t.clone(), dims)?;
+                        if *packed && (!field.is_packed() || field.is_unpacked_struct()) {
                             return Err(self.err(
                                 "S0115",
                                 n.span,
-                                "unpacked dimensions are not allowed in packed structures",
+                                "packed structure members must have packed types",
                             ));
                         }
-                        fs.push((n.name.clone(), t.clone()));
+                        fs.push((n.name.clone(), field));
                     }
                 }
                 Ty::Struct {
                     fields: Rc::new(layout_struct(fs, *union)),
+                    packed: *packed,
                     signed: signing.unwrap_or(false),
                     union: *union,
                 }
@@ -148,6 +146,13 @@ impl<'a> Elaborator<'a> {
                 ));
             }
         };
+        if base.is_unpacked_struct() && !dt.packed.is_empty() {
+            return Err(self.err(
+                "S0114",
+                dt.span,
+                "packed dimensions on an unpacked structure",
+            ));
+        }
         let mut t = base;
         for (k, d) in dt.packed.iter().enumerate().rev() {
             let range = self.packed_range(scope, d)?;
@@ -194,6 +199,21 @@ impl<'a> Elaborator<'a> {
         }
     }
 
+    pub(super) fn unpacked_range(&mut self, scope: ScopeId, dim: &Dim) -> EResult<Range> {
+        if let Dim::Size(size) = dim {
+            let size_value = self.eval_const_int(scope, size)?;
+            let size_value = u32::try_from(size_value).ok().filter(|n| *n > 0);
+            return size_value.map(Range::up).ok_or_else(|| {
+                self.err(
+                    "S0119",
+                    size.span,
+                    "dimension size is outside the supported range",
+                )
+            });
+        }
+        self.packed_range(scope, dim)
+    }
+
     /// Applies unpacked dimensions to a type.
     pub(crate) fn apply_unpacked(
         &mut self,
@@ -202,16 +222,7 @@ impl<'a> Elaborator<'a> {
         dims: &[Dim],
     ) -> EResult<Ty> {
         for d in dims.iter().rev() {
-            let range = match d {
-                Dim::Size(n) => {
-                    let v = self.eval_const_int(scope, n)?;
-                    if v <= 0 {
-                        return Err(self.err("S0119", n.span, "dimension size must be positive"));
-                    }
-                    Range::up(v as u32)
-                }
-                other => self.packed_range(scope, other)?,
-            };
+            let range = self.unpacked_range(scope, d)?;
             t = Ty::Unpacked {
                 elem: Rc::new(t),
                 range,
@@ -247,11 +258,11 @@ impl<'a> Elaborator<'a> {
                 Symbol::Func(_) | Symbol::Task(_) => {
                     return Err(self.err("S0134", e.span, "subroutine name used without a call"));
                 }
-                Symbol::Scope(_) => {
+                Symbol::Scope(_) | Symbol::Interface(..) => {
                     return Err(self.err(
                         "S0135",
                         e.span,
-                        "hierarchical references are not supported",
+                        "a scope or interface is used as a value",
                     ));
                 }
             },
@@ -371,11 +382,11 @@ impl<'a> Elaborator<'a> {
     /// Type of an operand that must be packed.
     pub(crate) fn packed_ty(&mut self, scope: ScopeId, e: &Expr) -> EResult<Ty> {
         let t = self.expr_ty(scope, e)?;
-        if !t.is_packed() {
+        if !t.is_packed() || t.is_unpacked_struct() {
             return Err(self.err(
                 "S0143",
                 e.span,
-                "an unpacked array is used where a packed value is required",
+                "an unpacked value is used where a packed value is required",
             ));
         }
         Ok(t)
@@ -421,8 +432,12 @@ impl<'a> Elaborator<'a> {
                 Some(t) => t,
                 None => {
                     let n = self.eval_const_int(scope, x)?;
-                    if n <= 0 {
-                        return Err(self.err("S0152", x.span, "cast size must be positive"));
+                    if !(1..=1 << 24).contains(&n) {
+                        return Err(self.err(
+                            "S0152",
+                            x.span,
+                            "cast size must be between 1 and 16777216 bits",
+                        ));
                     }
                     let s = self.packed_ty(scope, expr)?.is_signed();
                     Ty::vec(n as u32, s)

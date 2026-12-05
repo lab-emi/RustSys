@@ -69,9 +69,10 @@ impl<'a> Elaborator<'a> {
             let ew = self.signals[sig as usize].elem_width;
             let elems: Vec<Vec<Lit>> = match val {
                 TVal::Packed(b, _) => vec![b],
+                TVal::Unpacked(es, _) if p.width != 0 => vec![es.into_iter().flatten().collect()],
                 TVal::Unpacked(es, _) => es,
             };
-            if elems.len() == 1 && p.ty.is_packed() {
+            if elems.len() == 1 && p.width != 0 {
                 let lo = match p.lo {
                     Pos::Const(Some(o)) => o,
                     Pos::Const(None) => continue,

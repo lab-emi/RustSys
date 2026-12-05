@@ -8,6 +8,7 @@ pub mod args;
 mod out;
 pub mod proto;
 mod show;
+mod verify;
 pub mod ws;
 
 use std::ffi::OsString;
@@ -252,12 +253,14 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
             .map(|a| a.to_string_lossy().into_owned())
             .collect(),
     };
-    let is_ws = cli.workspace.is_some()
-        || pre.has_format
-        || matches!(
-            &cli.cmd,
-            Cmd::Report(_) | Cmd::OptTiming(_) | Cmd::Resize(_)
-        );
+    let standalone = matches!(&cli.cmd, Cmd::Lint(_) | Cmd::Lec(_));
+    let is_ws = !standalone
+        && (cli.workspace.is_some()
+            || pre.has_format
+            || matches!(
+                &cli.cmd,
+                Cmd::Report(_) | Cmd::OptTiming(_) | Cmd::Resize(_)
+            ));
     if cli.threads > 0 {
         if let Err(e) = rayon::ThreadPoolBuilder::new()
             .num_threads(cli.threads)
@@ -310,6 +313,8 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 fn dispatch(cli: &Cli, g: &Globals) -> ExitCode {
     match &cli.cmd {
         Cmd::Synth(a) => product(g, a.job(), &a.place, None),
+        Cmd::Lint(a) => verify::lint(g, a, cli.format == args::FormatArg::Json),
+        Cmd::Lec(a) => verify::lec(g, a, cli.format == args::FormatArg::Json),
         Cmd::Check(c) => match &c.what {
             Some(CheckCmd::Synth(a)) => product(g, a.job(), &a.place, a.from_run.as_deref()),
             None => {

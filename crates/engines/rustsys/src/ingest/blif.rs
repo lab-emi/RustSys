@@ -426,6 +426,7 @@ fn lower_inner(net: &Network, libs: &[Library], mode: InitialValues) -> Result<L
         ports: design_ports,
         states,
         opaque_instances: Vec::new(),
+        inout_ports: Vec::new(),
     };
     check_states(&design)?;
     let mut messages = Vec::new();

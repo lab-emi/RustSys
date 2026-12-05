@@ -193,18 +193,14 @@ impl<'a> Elaborator<'a> {
     fn pack_default(&mut self, scope: ScopeId, d: &Expr, t: &Ty) -> EResult<Bv> {
         match self.default_value(scope, d, t)? {
             TVal::Packed(v, _) => Ok(v),
-            TVal::Unpacked(..) => {
-                Err(self.err("S0197", d.span, "unpacked value in a packed pattern"))
-            }
+            TVal::Unpacked(v, _) => Ok(v.into_iter().flatten().collect()),
         }
     }
 
     pub(crate) fn pack(&mut self, scope: ScopeId, x: &Expr, t: &Ty) -> EResult<Bv> {
         match self.eval_assign(scope, x, t)? {
             TVal::Packed(v, _) => Ok(v),
-            TVal::Unpacked(..) => {
-                Err(self.err("S0197", x.span, "unpacked value in a packed pattern"))
-            }
+            TVal::Unpacked(v, _) => Ok(v.into_iter().flatten().collect()),
         }
     }
 }

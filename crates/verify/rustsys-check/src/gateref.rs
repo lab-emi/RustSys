@@ -51,6 +51,16 @@ pub(crate) fn build(
         ));
     }
     let nm = netlist::build(c, &sm, &units, libs, &name, None, supply_ports, unread)?;
+    let model = netlist_reference(c, &nm)?;
+    Ok(SourceModel {
+        model,
+        initial_values: Vec::new(),
+        warnings: Vec::new(),
+    })
+}
+
+/// Uses an independently built structural netlist as the reference transition relation.
+pub fn netlist_reference(c: &Circuit, nm: &netlist::NetModel) -> Result<RtlModel, String> {
     let mut inputs = Vec::new();
     let mut outputs = Vec::new();
     let mut port_order = Vec::new();
@@ -100,18 +110,14 @@ pub(crate) fn build(
             "error[{SOURCE}]: the gate-level reference has a combinational cycle"
         ));
     }
-    Ok(SourceModel {
-        model: RtlModel {
-            top: nm.name.clone(),
-            inputs,
-            outputs,
-            port_order,
-            states,
-            observations: Vec::new(),
-            state_aliases: Vec::new(),
-            warnings: Vec::new(),
-        },
-        initial_values: Vec::new(),
+    Ok(RtlModel {
+        top: nm.name.clone(),
+        inputs,
+        outputs,
+        port_order,
+        states,
+        observations: Vec::new(),
+        state_aliases: Vec::new(),
         warnings: Vec::new(),
     })
 }

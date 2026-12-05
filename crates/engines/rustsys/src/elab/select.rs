@@ -285,8 +285,12 @@ impl<'a> Elaborator<'a> {
                 self.slice_value(scope, b, *kind, left, right, e.span)
             }
             ExprKind::Member(b, f) => {
-                if let Some(result) = self.hier_signal(scope, e) {
-                    return Ok(self.read_whole(VarRef::Sig(result?)));
+                if let Some(result) = self.hier_symbol(scope, e) {
+                    return match result?.0 {
+                        Symbol::Signal(sig) => Ok(self.read_whole(VarRef::Sig(sig))),
+                        Symbol::Const(v) => Ok((*v).clone()),
+                        _ => Err(self.err("S0105", e.span, "hierarchical name is not a value")),
+                    };
                 }
                 let base = self.eval_typed(scope, b)?;
                 match base {
@@ -298,10 +302,17 @@ impl<'a> Elaborator<'a> {
                             })?
                             .clone();
                         let lo = fld.offset as usize;
-                        Ok(TVal::Packed(
-                            v[lo..lo + fld.ty.width() as usize].to_vec(),
-                            fld.ty,
-                        ))
+                        let storage = &v[lo..lo + fld.ty.storage_width() as usize];
+                        if fld.ty.is_packed() {
+                            Ok(TVal::Packed(storage.to_vec(), fld.ty))
+                        } else {
+                            let (_, ty) = fld.ty.unpacked_dims();
+                            let elements = storage
+                                .chunks(ty.width() as usize)
+                                .map(<[Lit]>::to_vec)
+                                .collect();
+                            Ok(TVal::Unpacked(elements, fld.ty))
+                        }
                     }
                     TVal::Unpacked(..) => {
                         Err(self.err("S0170", f.span, "member select on an unpacked array"))
@@ -635,8 +646,12 @@ impl<'a> Elaborator<'a> {
                 })
             }
             ExprKind::Member(b, f) => {
-                if let Some(result) = self.hier_signal(scope, e) {
-                    return Ok(self.signals[result? as usize].ty.clone());
+                if let Some(result) = self.hier_symbol(scope, e) {
+                    return match result?.0 {
+                        Symbol::Signal(sig) => Ok(self.signals[sig as usize].ty.clone()),
+                        Symbol::Const(v) => Ok(v.ty().clone()),
+                        _ => Err(self.err("S0105", e.span, "hierarchical name is not a value")),
+                    };
                 }
                 let bt = self.expr_ty(scope, b)?;
                 bt.field(&f.name)
@@ -658,6 +673,16 @@ impl<'a> Elaborator<'a> {
                 for it in items {
                     out.extend(self.lvalue(scope, it)?);
                 }
+                if out
+                    .iter()
+                    .any(|p| !p.ty.is_packed() || p.ty.is_unpacked_struct())
+                {
+                    return Err(self.err(
+                        "S0180",
+                        e.span,
+                        "an unpacked value cannot be a concatenation target",
+                    ));
+                }
                 Ok(out)
             }
             _ => Ok(vec![self.lv_piece(scope, e)?]),
@@ -665,8 +690,16 @@ impl<'a> Elaborator<'a> {
     }
 
     fn lv_piece(&mut self, scope: ScopeId, e: &Expr) -> EResult<LvPiece> {
-        if let Some(result) = self.hier_signal(scope, e) {
-            let sig = result?;
+        if matches!(e.kind, ExprKind::Member(..))
+            && let Some(result) = self.hier_symbol(scope, e)
+        {
+            let (symbol, writable) = result?;
+            let Symbol::Signal(sig) = symbol else {
+                return Err(self.err("S0180", e.span, "hierarchical name is not assignable"));
+            };
+            if !writable {
+                return Err(self.err("S0180", e.span, "cannot drive a modport input"));
+            }
             let var = VarRef::Sig(sig);
             let ty = self.var_ty(var).clone();
             let width = if ty.is_packed() { ty.width() } else { 0 };
@@ -716,6 +749,19 @@ impl<'a> Elaborator<'a> {
                     let inner = base.ty.element_count() / n;
                     let et = (**elem).clone();
                     let pos = self.index_position(scope, idx, *range)?;
+                    if base.width > 0 {
+                        // This unpacked array is stored inside one enclosing structure.
+                        let width = et.storage_width();
+                        let lo = self.combine_offset(&base.lo, &pos, width);
+                        return Ok(LvPiece {
+                            var: base.var,
+                            elem: base.elem,
+                            lo,
+                            width,
+                            ty: et,
+                            span: e.span,
+                        });
+                    }
                     let (pbits, pvalid) = self.pos_bits(&pos, n);
                     let elem_sel = match (base.elem, &pos) {
                         (ElemSel::Static { base: b0, .. }, Pos::Const(Some(p))) => {
@@ -792,11 +838,71 @@ impl<'a> Elaborator<'a> {
             } => {
                 let b = self.lv_piece(scope, base)?;
                 if !b.ty.is_packed() {
-                    return Err(self.err(
-                        "S0182",
-                        e.span,
-                        "slices of unpacked arrays cannot be assigned",
-                    ));
+                    if *kind != SliceKind::Const {
+                        return Err(self.err(
+                            "S0182",
+                            e.span,
+                            "indexed unpacked slice targets are not supported",
+                        ));
+                    }
+                    let (range, elem) = b.ty.index_dim().ok_or_else(|| {
+                        self.err("S0182", e.span, "unpacked slice needs a fixed array")
+                    })?;
+                    let left = self.eval_const_int(scope, left)?;
+                    let right = self.eval_const_int(scope, right)?;
+                    let (Some(first), Some(last)) = (range.position(left), range.position(right))
+                    else {
+                        return Err(self.err(
+                            "S0182",
+                            e.span,
+                            "unpacked slice target out of range",
+                        ));
+                    };
+                    if first > last {
+                        return Err(self.err(
+                            "S0182",
+                            e.span,
+                            "unpacked slice target reverses the declared order",
+                        ));
+                    }
+                    let count = last - first + 1;
+                    if b.width > 0 {
+                        let stride = elem.storage_width();
+                        let lo = self.combine_offset(&b.lo, &Pos::Const(Some(first)), stride);
+                        return Ok(LvPiece {
+                            var: b.var,
+                            elem: b.elem,
+                            lo,
+                            width: count * stride,
+                            ty: Ty::Unpacked {
+                                elem: std::rc::Rc::new(elem),
+                                range: Range::up(count),
+                            },
+                            span: e.span,
+                        });
+                    }
+                    let stride = elem.element_count();
+                    let ElemSel::Static { base, .. } = b.elem else {
+                        return Err(self.err(
+                            "S0182",
+                            e.span,
+                            "unpacked slice needs a static target",
+                        ));
+                    };
+                    return Ok(LvPiece {
+                        var: b.var,
+                        elem: ElemSel::Static {
+                            base: base + first * stride,
+                            len: count * stride,
+                        },
+                        lo: b.lo,
+                        width: 0,
+                        ty: Ty::Unpacked {
+                            elem: std::rc::Rc::new(elem),
+                            range: Range::up(count),
+                        },
+                        span: e.span,
+                    });
                 }
                 let (range, et) =
                     b.ty.index_dim()
@@ -831,7 +937,7 @@ impl<'a> Elaborator<'a> {
                     var: base.var,
                     elem: base.elem,
                     lo,
-                    width: fld.ty.width(),
+                    width: fld.ty.storage_width(),
                     ty: fld.ty,
                     span: e.span,
                 })

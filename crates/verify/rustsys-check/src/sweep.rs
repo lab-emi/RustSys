@@ -165,6 +165,7 @@ impl<'c> Sweep<'c> {
         for (idx, &v) in order.iter().enumerate() {
             if idx % 64 == 0 {
                 ctx.checkpoint()?;
+                crate::sat::checkpoint()?;
             }
             ctx.progress("sweep", idx as u64 + 1, order.len() as u64);
             // Verbose notes at fixed fractions of the sweep, so that the events of a run depend

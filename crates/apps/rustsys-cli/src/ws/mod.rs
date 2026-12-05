@@ -442,6 +442,8 @@ pub(crate) fn dispatch_workspace(cli: &Cli, g: &Globals, raw_args: &[OsString]) 
     let sub_name = match &cli.cmd {
         Cmd::Synth(_) => "rustsys synth",
         Cmd::Check(_) => "rustsys check",
+        Cmd::Lint(_) => "rustsys lint",
+        Cmd::Lec(_) => "rustsys lec",
         Cmd::Show(_) => "rustsys show",
         Cmd::Report(_) => "rustsys report",
         Cmd::OptTiming(_) => "rustsys opt-timing",
@@ -495,7 +497,7 @@ pub(crate) fn dispatch_workspace(cli: &Cli, g: &Globals, raw_args: &[OsString]) 
             opt_timing::run_ws_opt_timing(&ws, &ws_arg, args, g, &inv, format, quiet)
         }
         Cmd::Resize(args) => opt::run_ws_resize(&ws, &ws_arg, args, g, &inv, format, quiet),
-        Cmd::Completions(_) => unreachable!(),
+        Cmd::Completions(_) | Cmd::Lint(_) | Cmd::Lec(_) => unreachable!(),
     }
 }
 

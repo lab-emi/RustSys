@@ -53,6 +53,8 @@ pub struct OpaquePort {
     /// Original packed range. Keep the base name once instead of allocating
     /// one copy per bit; even long identifiers have bounded linear storage.
     pub range: Option<super::types::Range>,
+    /// A passive connection to the reference of a top-level bidirectional net.
+    pub inout: bool,
 }
 
 /// A preserved hard macro instance.
@@ -73,6 +75,8 @@ pub struct Design {
     pub ports: Vec<Port>,
     pub states: Vec<State>,
     pub opaque_instances: Vec<OpaqueInstance>,
+    /// Top-level ports whose input cut preserves a passive bidirectional connection.
+    pub inout_ports: Vec<String>,
 }
 
 const UNSET: Lit = Lit(u32::MAX);
@@ -132,6 +136,9 @@ impl Elaborator<'_> {
         for (name, cell, pins) in &self.opaque_instances {
             let mut connections = Vec::new();
             for p in pins {
+                let sig = p.sig.ok_or_else(|| {
+                    self.err("S0134", p.span, "opaque cells require signal ports")
+                })?;
                 let cut = loop {
                     let n = format!("__rustsys_macro_cut_{cut_index}");
                     cut_index += 1;
@@ -141,10 +148,10 @@ impl Elaborator<'_> {
                 };
                 top_ports.push((
                     cut.clone(),
-                    p.sig,
+                    sig,
                     p.dir == rusteda_formats::verilog::ast::Direction::Output,
                 ));
-                let range = match &self.signals[p.sig as usize].ty {
+                let range = match &self.signals[sig as usize].ty {
                     Ty::Bit { .. } => None,
                     Ty::Vector { range, .. } => Some(*range),
                     _ => unreachable!("opaque port type validated during elaboration"),
@@ -153,6 +160,7 @@ impl Elaborator<'_> {
                     name: p.name.clone(),
                     cut,
                     range,
+                    inout: p.dir == rusteda_formats::verilog::ast::Direction::Inout,
                 });
             }
             opaque_instances.push(OpaqueInstance {
@@ -322,6 +330,7 @@ impl Elaborator<'_> {
             ports: ordered,
             states,
             opaque_instances,
+            inout_ports: self.top_inouts.clone(),
         })
     }
 

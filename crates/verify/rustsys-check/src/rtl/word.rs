@@ -32,6 +32,44 @@ impl Builder<'_> {
         out
     }
 
+    /// Reduces same-width addends by storing a sum row and a shifted carry row.
+    /// A named two-input sum can join its consumer without changing any bit's width.
+    pub(super) fn w_sum_rows(&mut self, mut rows: Vec<Vec<B>>) -> Vec<B> {
+        if rows.len() == 2 {
+            let sum = self.w_add(&rows[0], &rows[1], B::F);
+            if self.addend_pairs.len() < 4096 {
+                self.addend_pairs
+                    .insert(sum.clone(), [rows.remove(0), rows.remove(0)]);
+            }
+            return sum;
+        }
+        let first = rows.remove(0);
+        let last = rows.pop().expect("three addends");
+        let next = rows.pop().expect("three addends");
+        let (mut value, mut carry) = self.w_compress(&first, &last, &next);
+        for row in rows {
+            (value, carry) = self.w_compress(&value, &carry, &row);
+        }
+        self.w_add(&value, &carry, B::F)
+    }
+
+    fn w_compress(&mut self, a: &[B], b: &[B], d: &[B]) -> (Vec<B>, Vec<B>) {
+        let width = a.len();
+        let mut sum = Vec::with_capacity(width);
+        let mut carry = Vec::with_capacity(width);
+        carry.push(B::F);
+        for (i, ((a, b), d)) in a.iter().zip(b).zip(d).enumerate() {
+            let p = self.c.xor(*a, *b);
+            sum.push(self.c.xor(p, *d));
+            if i + 1 < width {
+                let g = self.c.and(*a, *b);
+                let h = self.c.and(p, *d);
+                carry.push(self.c.or(g, h));
+            }
+        }
+        (sum, carry)
+    }
+
     pub(super) fn w_sub(&mut self, a: &[B], b: &[B]) -> Vec<B> {
         let nb = self.w_not(b);
         self.w_add(a, &nb, B::T)
@@ -102,7 +140,7 @@ impl Builder<'_> {
 
     /// Carry-save reduction of weighted columns in groups of three, then the addition of the two
     /// remaining rows.
-    fn w_columns(&mut self, mut cols: Vec<Vec<B>>) -> Vec<B> {
+    pub(super) fn w_columns(&mut self, mut cols: Vec<Vec<B>>) -> Vec<B> {
         let w = cols.len();
         while cols.iter().any(|c| c.len() > 2) {
             let mut next: Vec<Vec<B>> = vec![Vec::new(); w];

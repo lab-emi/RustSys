@@ -12,7 +12,7 @@ use rusteda_formats::verilog::ast::{Expr, ExprKind, SliceKind};
 use rusteda_formats::verilog::number::Bit4;
 use rusteda_formats::verilog::{SourceMap, Span};
 
-use super::{MAX_NET_BITS, NetModel, UNKNOWN_BIT, int_value, located, unmodeled};
+use super::{MAX_NET_BITS, NetModel, UNBOUND, UNKNOWN_BIT, int_value, located, unmodeled};
 use crate::circ::B;
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -24,6 +24,7 @@ pub(super) fn bits(
     expr: &Expr,
     bit: &impl Fn(&NetModel, &Expr, &dyn Fn() -> String) -> Result<B, String>,
     what: &dyn Fn() -> String,
+    allow_dead_unknowns: bool,
 ) -> Result<Vec<B>, String> {
     let mut out = Vec::new();
     let mut stack = vec![expr];
@@ -66,7 +67,10 @@ pub(super) fn bits(
             }
             ExprKind::Number(number) => {
                 let values = number.bits()?;
-                if values.iter().any(|b| b.is_unknown()) {
+                if values
+                    .iter()
+                    .any(|&b| b == Bit4::Z || b == Bit4::X && !allow_dead_unknowns)
+                {
                     return Err(unmodeled(
                         UNKNOWN_BIT,
                         sm,
@@ -81,7 +85,13 @@ pub(super) fn bits(
                 if out.len() as u64 + values.len() as u64 > MAX_NET_BITS {
                     return Err(budget(e.span));
                 }
-                out.extend(values.into_iter().map(|b| B::from_bool(b == Bit4::One)));
+                out.extend(values.into_iter().map(|b| {
+                    if b == Bit4::X {
+                        UNBOUND
+                    } else {
+                        B::from_bool(b == Bit4::One)
+                    }
+                }));
             }
             ExprKind::Slice {
                 base,

@@ -15,12 +15,49 @@ use rusteda_formats::verilog::ast::{
 use super::module::{MAX_GENERATE_ITERATIONS, Ovr, ParamValueE, PortInfo, flatten_items};
 use super::select::{ElemSel, LvPiece, Pos};
 use super::stmt::ident_expr;
-use super::types::Ty;
+use super::types::{Range, Ty};
 use super::{EResult, Elaborator, ScopeId, Symbol, TVal, VarRef};
 use crate::aig::Lit;
 use crate::bits;
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ArrayElement {
+    pub(super) offset: u32,
+    pub(super) count: u32,
+}
+
+#[derive(Debug)]
+pub(super) enum Pending<'a> {
+    Item(ScopeId, &'a ModuleItem),
+    Connect {
+        parent: ScopeId,
+        child: ScopeId,
+        ports: Vec<PortInfo<'a>>,
+        instance: &'a ast::Instance,
+        array: Option<ArrayElement>,
+    },
+}
+
+#[derive(Debug)]
+pub(super) struct Connections {
+    assigned: Vec<Option<Option<Expr>>>,
+    wildcard: bool,
+}
+
 impl<'a> Elaborator<'a> {
+    pub(super) fn hierarchy_scope(
+        &mut self,
+        parent: ScopeId,
+        path: String,
+        span: Span,
+    ) -> EResult<ScopeId> {
+        if self.hierarchy_scopes >= self.limits.hierarchy_scopes {
+            return Err(self.err("S0123", span, "hierarchy scope budget reached"));
+        }
+        self.hierarchy_scopes += 1;
+        Ok(self.new_scope(parent, path))
+    }
+
     // ------------------------------------------------------------- generate
 
     pub(crate) fn elab_gen_block(
@@ -44,7 +81,7 @@ impl<'a> Elaborator<'a> {
             "enter generate block {path} ({} items)",
             b.items.len()
         ));
-        let inner = self.new_scope(scope, path);
+        let inner = self.hierarchy_scope(scope, path, b.span)?;
         if suffix.is_none() {
             // Named generate blocks and unnamed `genblk<n>` scopes are hierarchy objects:
             // `block.signal` must resolve from outside the block (SYNTH-REQ-0123).
@@ -95,12 +132,12 @@ impl<'a> Elaborator<'a> {
             Some(label) => label.name.clone(),
             None => format!("genblk{n}"),
         };
-        let container = self.new_scope(scope, self.hier_name(scope, &base));
+        let container = self.hierarchy_scope(scope, self.hier_name(scope, &base), g.span)?;
         self.declare(scope, &base, Symbol::Scope(container), g.span)?;
         let mut value = self.eval_const_int(scope, &g.init)?;
         let mut iters = 0i64;
         loop {
-            let tmp = self.new_scope(scope, self.scopes[scope].path.clone());
+            let tmp = self.hierarchy_scope(scope, self.scopes[scope].path.clone(), g.span)?;
             let cv = TVal::Packed(bits::constant(value as u64, 32), Ty::int());
             self.declare(
                 tmp,
@@ -118,17 +155,31 @@ impl<'a> Elaborator<'a> {
             self.elab_gen_block_with(scope, container, &base, &g.body, n, value, &g.genvar)?;
             // Next value from the step statement.
             value = match &g.step.kind {
-                StmtKind::IncDec { inc, .. } => value + if *inc { 1 } else { -1 },
+                StmtKind::IncDec { inc, .. } => {
+                    i64::from((value as i32).wrapping_add(if *inc { 1 } else { -1 }))
+                }
                 StmtKind::Assign { op, rhs, .. } => {
                     let r = self.eval_const_int(tmp, rhs)?;
                     match op {
                         AssignOp::Eq => r,
-                        AssignOp::Compound(ast::BinOp::Add) => value + r,
-                        AssignOp::Compound(ast::BinOp::Sub) => value - r,
-                        AssignOp::Compound(ast::BinOp::Mul) => value * r,
-                        AssignOp::Compound(ast::BinOp::Shl) => value << r,
-                        AssignOp::Compound(ast::BinOp::Shr) => value >> r,
-                        AssignOp::Compound(ast::BinOp::Div) if r != 0 => value / r,
+                        AssignOp::Compound(ast::BinOp::Add) => {
+                            i64::from((value as i32).wrapping_add(r as i32))
+                        }
+                        AssignOp::Compound(ast::BinOp::Sub) => {
+                            i64::from((value as i32).wrapping_sub(r as i32))
+                        }
+                        AssignOp::Compound(ast::BinOp::Mul) => {
+                            i64::from((value as i32).wrapping_mul(r as i32))
+                        }
+                        AssignOp::Compound(ast::BinOp::Shl) => {
+                            i64::from((value as i32).checked_shl(r as u32).unwrap_or(0))
+                        }
+                        AssignOp::Compound(ast::BinOp::Shr) => {
+                            i64::from((value as u32).checked_shr(r as u32).unwrap_or(0) as i32)
+                        }
+                        AssignOp::Compound(ast::BinOp::Div) if r as i32 != 0 => {
+                            i64::from((value as i32).wrapping_div(r as i32))
+                        }
                         _ => {
                             return Err(self.err(
                                 "S0123",
@@ -161,7 +212,7 @@ impl<'a> Elaborator<'a> {
         gv: &ast::Ident,
     ) -> EResult<ScopeId> {
         let path = self.hier_name(scope, &format!("{base}[{value}]"));
-        let inner = self.new_scope(container, path);
+        let inner = self.hierarchy_scope(container, path, b.span)?;
         self.scopes[container].iterations.insert(value, inner);
         let cv = TVal::Packed(bits::constant(value as u64, 32), Ty::int());
         self.declare(inner, &gv.name, Symbol::Const(Rc::new(cv)), gv.span)?;
@@ -188,11 +239,11 @@ impl<'a> Elaborator<'a> {
                 format!("unknown module '{}'", inst.module.name),
             )
         })?;
-        if m.kind != ast::UnitKind::Module {
+        if m.kind == ast::UnitKind::Program {
             return Err(self.err(
                 "S0103",
                 inst.module.span,
-                "interfaces and programs are not supported",
+                "program instances are not synthesizable",
             ));
         }
         // Parameter overrides, evaluated in the parent scope.
@@ -249,175 +300,267 @@ impl<'a> Elaborator<'a> {
             ovr_vals.push((name, val));
         }
         for i in &inst.instances {
-            if !i.dims.is_empty() {
-                return Err(self.err(
-                    "S0122",
-                    i.span,
-                    "arrays of instances are not supported (SYNTH-REQ-0122)",
-                ));
-            }
-            if self.inst_depth >= super::MAX_INSTANCE_DEPTH {
-                return Err(self.err(
-                    "S0131",
-                    i.span,
-                    "instances nested too deeply (recursive instantiation?)",
-                ));
-            }
-            let path = self.hier_name(scope, &i.name.name);
-            let child = self.new_scope(self.unit_scope, path.clone());
-            self.declare(scope, &i.name.name, Symbol::Scope(child), i.name.span)?;
-            let ovr: Vec<(String, Ovr<'a>)> = ovr_vals
+            let ranges = i
+                .dims
                 .iter()
-                .map(|(n, v)| (n.clone(), Ovr::Val(v.clone())))
-                .collect();
-            self.inst_depth += 1;
-            let started = Instant::now();
-            self.trace(format!("enter instance {path} ({})", m.name.name));
-            let ports = self.elab_module(child, m, ovr);
-            let elapsed = started.elapsed().as_secs_f64();
-            self.inst_depth -= 1;
-            let ports = ports?;
-            if self.trace {
-                self.trace(format!(
-                    "leave instance {path} ({}): {elapsed:.3} s, {} signals, {} AIG nodes",
-                    m.name.name,
-                    self.signals.len(),
-                    self.aig.num_ands()
-                ));
-            }
-            if !self.opaque_cells.contains(&m.name.name)
-                && ports.iter().any(|p| p.dir == Direction::Output)
-                && ports
-                    .iter()
-                    .filter(|p| p.dir == Direction::Output)
-                    .all(|p| {
-                        self.signals[p.sig as usize]
-                            .drivers
-                            .iter()
-                            .all(Option::is_none)
-                    })
-                && m.items.iter().all(|item| {
-                    matches!(
-                        item,
-                        ModuleItem::PortDecl(_)
-                            | ModuleItem::Data(_)
-                            | ModuleItem::Param(_)
-                            | ModuleItem::Typedef(_)
-                            | ModuleItem::Import(_)
-                    )
+                .map(|d| self.unpacked_range(scope, d))
+                .collect::<EResult<Vec<_>>>()?;
+            let count = ranges
+                .iter()
+                .try_fold(1u32, |n, d| n.checked_mul(d.len()))
+                .filter(|&n| {
+                    n as usize
+                        <= self
+                            .limits
+                            .hierarchy_scopes
+                            .saturating_sub(self.hierarchy_scopes)
                 })
-            {
-                return Err(self.err("S0134", i.span, format!(
-                    "module '{}' has only an interface; supply its opaque macro Liberty cell instead of synthesizing undriven outputs", m.name.name)));
-            }
-            if self.opaque_cells.contains(&m.name.name) {
-                if !inst.params.is_empty() || !m.params.is_empty() {
-                    return Err(self.err(
-                        "S0134",
+                .ok_or_else(|| {
+                    self.err(
+                        "S0122",
                         i.span,
-                        "parameterized opaque macros require a specialized fixed interface",
-                    ));
-                }
-                // SYNTH-REQ-0126: the supply pins of a macro model (`inout VDD`) carry no logic.
-                // An inout port that the instance leaves unconnected (no connection, `.VDD()` or
-                // an empty position) is no pin of the netlist and of the pin budget; a connected
-                // one is refused, since bidirectional logic through a macro is not modelled.
-                let mut open_inouts = Vec::new();
-                if ports.iter().any(|p| p.dir == Direction::Inout) {
-                    let (assigned, wildcard) = self.port_assignments(&ports, &i.conns, i.span)?;
-                    for (k, p) in ports.iter().enumerate() {
-                        if p.dir != Direction::Inout {
-                            continue;
-                        }
-                        let connected = match &assigned[k] {
-                            Some(Some(e)) => Some(("to an expression", e.span)),
-                            Some(None) => None,
-                            None if wildcard && self.lookup(scope, &p.name).is_some() => {
-                                Some(("by .*", i.span))
-                            }
-                            None => None,
-                        };
-                        if let Some((how, span)) = connected {
-                            return Err(self.err(
-                                "S0134",
-                                span,
-                                format!(
-                                    "inout port '{}' of opaque macro '{}' (instance '{}') is connected {how}; \
-                                     bidirectional connections through a macro are not supported: leave the \
-                                     port unconnected (a supply pin is taken from the macro's LEF)",
-                                    p.name, m.name.name, i.name.name
-                                ),
-                            ));
-                        }
-                        open_inouts.push(k);
-                    }
-                }
-                let pins: Vec<PortInfo<'a>> = ports
-                    .iter()
-                    .enumerate()
-                    .filter(|(k, _)| !open_inouts.contains(k))
-                    .map(|(_, p)| p.clone())
-                    .collect();
-                let added = pins.iter().try_fold(0usize, |total, p| {
-                    total.checked_add(self.signals[p.sig as usize].ph.len())
-                });
-                let total = added.and_then(|n| self.opaque_pin_bits.checked_add(n));
-                if self.opaque_instances.len() >= self.opaque_limits.max_instances
-                    || total.is_none_or(|n| n > self.opaque_limits.max_pin_bits)
-                {
-                    return Err(self.err(
-                        "S0134",
-                        i.span,
-                        format!(
-                            "opaque macro budget exceeded ({} instances / {} bits)",
-                            self.opaque_limits.max_instances, self.opaque_limits.max_pin_bits
-                        ),
-                    ));
-                }
-                for p in &pins {
-                    let s = &self.signals[p.sig as usize];
-                    let simple = matches!(s.ty, Ty::Bit { .. })
-                        || matches!(&s.ty, Ty::Vector { elem, .. } if matches!(elem.as_ref(), Ty::Bit { .. }));
-                    if !simple || !matches!(p.dir, Direction::Input | Direction::Output) {
-                        return Err(self.err(
-                            "S0134",
-                            p.span,
-                            "opaque macro ports must be scalar or one-dimensional packed input or output signals",
-                        ));
-                    }
-                    if p.dir == Direction::Output {
-                        let width = s.ph.len();
-                        let proc = self.new_proc("opaque macro output", p.span);
-                        for bit in 0..width {
-                            let lit = self.aig.input();
-                            self.top_input_nodes.insert(lit.node());
-                            self.drive(p.sig, bit as u32, lit, proc, p.span)?;
-                        }
-                    }
-                }
-                self.opaque_pin_bits = total.expect("checked opaque pin budget");
-                self.opaque_instances.push((
-                    self.scopes[child].path.clone(),
-                    m.name.name.clone(),
-                    pins,
-                ));
-                self.connect(scope, child, &ports, &i.conns, i.span, &open_inouts)?;
+                        "instance array exceeds the hierarchy scope budget",
+                    )
+                })?;
+            if ranges.is_empty() {
+                let path = self.hier_name(scope, &i.name.name);
+                let child = self.hierarchy_scope(self.unit_scope, path, i.span)?;
+                let symbol = if m.kind == ast::UnitKind::Interface {
+                    Symbol::Interface(child, None)
+                } else {
+                    Symbol::Scope(child)
+                };
+                self.declare(scope, &i.name.name, symbol, i.name.span)?;
+                self.elab_instance_element(scope, child, m, inst, i, &ovr_vals, None)?;
             } else {
-                self.connect(scope, child, &ports, &i.conns, i.span, &[])?;
+                let path = self.hier_name(scope, &i.name.name);
+                let container = self.hierarchy_scope(scope, path, i.span)?;
+                let symbol = if m.kind == ast::UnitKind::Interface {
+                    Symbol::Interface(container, None)
+                } else {
+                    Symbol::Scope(container)
+                };
+                self.declare(scope, &i.name.name, symbol, i.name.span)?;
+                self.elab_instance_array(
+                    scope,
+                    container,
+                    m,
+                    inst,
+                    i,
+                    &ovr_vals,
+                    &ranges,
+                    ArrayElement { offset: 0, count },
+                )?;
             }
         }
+        Ok(())
+    }
+
+    fn elab_instance_array(
+        &mut self,
+        parent: ScopeId,
+        container: ScopeId,
+        m: &'a ast::Module,
+        inst: &'a ast::Instantiation,
+        i: &'a ast::Instance,
+        ovr_vals: &[(String, ParamValueE)],
+        ranges: &[Range],
+        array: ArrayElement,
+    ) -> EResult<()> {
+        let Some((range, remaining)) = ranges.split_first() else {
+            return self.elab_instance_element(
+                parent,
+                container,
+                m,
+                inst,
+                i,
+                ovr_vals,
+                Some(array),
+            );
+        };
+        if ranges.len() > super::MAX_INSTANCE_DEPTH {
+            return Err(self.err("S0122", i.span, "too many instance array dimensions"));
+        }
+        if m.kind == ast::UnitKind::Interface {
+            self.scopes[container].interface_range = Some(*range);
+        }
+        let stride: u32 = remaining.iter().map(Range::len).product();
+        for p in 0..range.len() {
+            let index = range.index_at_position(p);
+            let path = format!("{}[{index}]", self.scopes[container].path);
+            let child = self.hierarchy_scope(self.unit_scope, path, i.span)?;
+            self.scopes[container].iterations.insert(index, child);
+            let offset = array.offset + (range.len() - 1 - p) * stride;
+            self.elab_instance_array(
+                parent,
+                child,
+                m,
+                inst,
+                i,
+                ovr_vals,
+                remaining,
+                ArrayElement { offset, ..array },
+            )?;
+        }
+        Ok(())
+    }
+
+    fn elab_instance_element(
+        &mut self,
+        parent: ScopeId,
+        child: ScopeId,
+        m: &'a ast::Module,
+        inst: &'a ast::Instantiation,
+        i: &'a ast::Instance,
+        ovr_vals: &[(String, ParamValueE)],
+        array: Option<ArrayElement>,
+    ) -> EResult<()> {
+        if self.inst_depth >= super::MAX_INSTANCE_DEPTH {
+            return Err(self.err(
+                "S0131",
+                i.span,
+                "instances nested too deeply (recursive instantiation?)",
+            ));
+        }
+        let path = self.scopes[child].path.clone();
+        let mut ovr = ovr_vals.to_vec();
+        if let Some(defparams) = self.defparams.remove(&path) {
+            for (name, value, _) in defparams {
+                ovr.retain(|(n, _)| n != &name);
+                ovr.push((name, value));
+            }
+        }
+        let ovr = ovr.into_iter().map(|(n, v)| (n, Ovr::Val(v))).collect();
+        self.inst_depth += 1;
+        let started = Instant::now();
+        self.trace(format!("enter instance {path} ({})", m.name.name));
+        let ports = self.elab_module(child, m, ovr, Some((parent, i, array)));
+        self.inst_depth -= 1;
+        let ports = ports?;
+        if self.trace {
+            self.trace(format!(
+                "leave instance {path} ({}) in {:.3} s",
+                m.name.name,
+                started.elapsed().as_secs_f64()
+            ));
+        }
+        if self.opaque_cells.contains(&m.name.name) {
+            self.retain_opaque(parent, child, m, inst, i, &ports)?;
+        } else if ports
+            .iter()
+            .any(|p| p.dir == Direction::Output && p.sig.is_some())
+            && m.items.iter().all(|item| match item {
+                ModuleItem::Data(d) => d.decls.iter().all(|decl| decl.init.is_none()),
+                ModuleItem::PortDecl(_)
+                | ModuleItem::Param(_)
+                | ModuleItem::Typedef(_)
+                | ModuleItem::Import(_) => true,
+                _ => false,
+            })
+        {
+            return Err(self.err("S0134", i.span, format!(
+                "module '{}' has only an interface; supply its opaque macro Liberty cell instead of synthesizing undriven outputs", m.name.name)));
+        }
+        self.pending.push(Pending::Connect {
+            parent,
+            child,
+            ports,
+            instance: i,
+            array,
+        });
+        Ok(())
+    }
+
+    fn retain_opaque(
+        &mut self,
+        parent: ScopeId,
+        child: ScopeId,
+        m: &ast::Module,
+        inst: &ast::Instantiation,
+        i: &ast::Instance,
+        ports: &[PortInfo<'a>],
+    ) -> EResult<()> {
+        if !inst.params.is_empty() || !m.params.is_empty() {
+            return Err(self.err(
+                "S0134",
+                i.span,
+                "parameterized opaque macros require a specialized fixed interface",
+            ));
+        }
+        let names: Vec<_> = ports.iter().map(|p| p.name.as_str()).collect();
+        let conns = self.port_assignments(&names, &i.conns, i.span)?;
+        let mut pins = Vec::new();
+        let mut total = self.opaque_pin_bits;
+        for (k, p) in ports.iter().enumerate() {
+            let Some(sig) = p.sig else {
+                return Err(self.err(
+                    "S0134",
+                    p.span,
+                    "opaque cells require explicit signal ports",
+                ));
+            };
+            if p.dir == Direction::Inout {
+                let Some(expr) = self.port_connection(parent, &conns, k, &p.name, i.span)? else {
+                    // Omitted supply pins remain the responsibility of the physical library.
+                    continue;
+                };
+                let pieces = self.lvalue(parent, &expr)?;
+                if pieces.iter().any(|piece| !matches!(piece.var, VarRef::Sig(src) if self.inout_sigs.contains(&src))) {
+                    let how = if conns.assigned[k].is_none() { "by .*" } else { "to an expression" };
+                    return Err(self.err("S0134", expr.span, format!(
+                        "inout port '{}' of opaque macro '{}' (instance '{}') is connected {how}; expected an enclosing inout port",
+                        p.name, m.name.name, i.name.name)));
+                }
+            }
+            let s = &self.signals[sig as usize];
+            let simple = matches!(s.ty, Ty::Bit { .. })
+                || matches!(&s.ty, Ty::Vector { elem, .. } if matches!(elem.as_ref(), Ty::Bit { .. }));
+            if !simple || p.dir == Direction::Ref {
+                return Err(self.err(
+                    "S0134",
+                    p.span,
+                    "opaque macro ports must be scalar or one-dimensional packed nets",
+                ));
+            }
+            let width = s.ph.len();
+            total = total.saturating_add(width);
+            if self.opaque_instances.len() >= self.opaque_limits.max_instances
+                || total > self.opaque_limits.max_pin_bits
+            {
+                return Err(self.err(
+                    "S0134",
+                    i.span,
+                    format!(
+                        "opaque macro budget exceeded ({} instances / {} bits)",
+                        self.opaque_limits.max_instances, self.opaque_limits.max_pin_bits
+                    ),
+                ));
+            }
+            if p.dir == Direction::Output {
+                let proc = self.new_proc("opaque macro output", p.span);
+                for bit in 0..width {
+                    let lit = self.aig.input();
+                    self.top_input_nodes.insert(lit.node());
+                    self.drive(sig, bit as u32, lit, proc, p.span)?;
+                }
+            }
+            pins.push(p.clone());
+        }
+        self.opaque_pin_bits = total;
+        self.opaque_instances
+            .push((self.scopes[child].path.clone(), m.name.name.clone(), pins));
         Ok(())
     }
 
     /// The connection of each port as the instance writes it: `Some(Some(e))` an expression
     /// (also `.p`), `Some(None)` an empty connection (`.p()` or an empty position), `None` not
     /// listed; and whether `.*` covers the ports that are not listed.
-    fn port_assignments(
+    pub(super) fn port_assignments(
         &self,
-        ports: &[PortInfo<'a>],
-        conns: &'a [PortConn],
+        ports: &[&str],
+        conns: &[PortConn],
         span: Span,
-    ) -> EResult<(Vec<Option<Option<Expr>>>, bool)> {
+    ) -> EResult<Connections> {
         let mut assigned: Vec<Option<Option<Expr>>> = vec![None; ports.len()];
         let mut wildcard = false;
         let mut pos = 0usize;
@@ -431,9 +574,16 @@ impl<'a> Elaborator<'a> {
                     pos += 1;
                 }
                 PortConn::Named(n, e) => {
-                    let k = ports.iter().position(|p| p.name == n.name).ok_or_else(|| {
+                    let k = ports.iter().position(|p| *p == n.name).ok_or_else(|| {
                         self.err("S0133", n.span, format!("module has no port '{}'", n.name))
                     })?;
+                    if assigned[k].is_some() {
+                        return Err(self.err(
+                            "S0133",
+                            n.span,
+                            format!("port '{}' is connected twice", n.name),
+                        ));
+                    }
                     assigned[k] = Some(match e {
                         Some(inner) => inner.clone(),
                         None => Some(ident_expr(n)),
@@ -442,49 +592,72 @@ impl<'a> Elaborator<'a> {
                 PortConn::Wildcard(_) => wildcard = true,
             }
         }
-        Ok((assigned, wildcard))
+        Ok(Connections { assigned, wildcard })
     }
 
-    /// Drive the ports of an elaborated child from the instance's connections. `open` lists the
-    /// inout ports of an opaque macro that the instance leaves unconnected: they are skipped.
-    pub(crate) fn connect(
+    pub(super) fn port_connection(
+        &self,
+        parent: ScopeId,
+        conn: &Connections,
+        index: usize,
+        name: &str,
+        span: Span,
+    ) -> EResult<Option<Expr>> {
+        if let Some(e) = &conn.assigned[index] {
+            return Ok(e.clone());
+        }
+        if !conn.wildcard {
+            return Ok(None);
+        }
+        if self.lookup(parent, name).is_none() {
+            return Err(self.err("S0133", span, format!(".* found no signal named '{name}'")));
+        }
+        Ok(Some(ident_expr(&ast::Ident {
+            name: name.into(),
+            span,
+        })))
+    }
+
+    /// Drive child signal ports. Interface ports already alias the bound instance's scope.
+    pub(super) fn connect(
         &mut self,
         parent: ScopeId,
         child: ScopeId,
         ports: &[PortInfo<'a>],
-        conns: &'a [PortConn],
+        conns: &[PortConn],
         span: Span,
-        open: &[usize],
+        array: Option<ArrayElement>,
     ) -> EResult<()> {
-        let (assigned, wildcard) = self.port_assignments(ports, conns, span)?;
+        let names: Vec<_> = ports.iter().map(|p| p.name.as_str()).collect();
+        let assignments = self.port_assignments(&names, conns, span)?;
         for (k, p) in ports.iter().enumerate() {
-            let conn: Option<Expr> = match &assigned[k] {
-                Some(e) => e.clone(),
-                None if wildcard => {
-                    let id = ast::Ident {
-                        name: p.name.clone(),
-                        span,
-                    };
-                    if self.lookup(parent, &p.name).is_none() {
-                        return Err(self.err(
-                            "S0133",
-                            span,
-                            format!(".* found no signal named '{}'", p.name),
-                        ));
-                    }
-                    Some(ident_expr(&id))
-                }
-                None => None,
-            };
-            if open.contains(&k) {
-                continue;
-            }
-            let sig_ty = self.signals[p.sig as usize].ty.clone();
+            let Some(sig) = p.sig else { continue };
+            let conn = self.port_connection(parent, &assignments, k, &p.name, span)?;
+            let sig_ty = self.signals[sig as usize].ty.clone();
             let proc = self.new_proc("port connection", span);
             match p.dir {
                 Direction::Input => {
                     let v = match (&conn, p.default) {
-                        (Some(e), _) => self.eval_assign(parent, e, &sig_ty)?,
+                        (Some(e), _) => {
+                            let split = if let Some(array) = array
+                                && !matches!(e.kind, ast::ExprKind::UnbasedUnsized(_))
+                            {
+                                let width = self.expr_ty(parent, e)?.width();
+                                self.array_offset(array, width, sig_ty.width(), e.span)?
+                            } else {
+                                None
+                            };
+                            if let Some(offset) = split {
+                                let (bits, _) = self.eval_self(parent, e)?;
+                                let width = sig_ty.width() as usize;
+                                TVal::Packed(
+                                    bits[offset as usize..offset as usize + width].to_vec(),
+                                    sig_ty.clone(),
+                                )
+                            } else {
+                                self.eval_assign(parent, e, &sig_ty)?
+                            }
+                        }
                         (None, Some(d)) => self.eval_assign(child, d, &sig_ty)?,
                         (None, None) => {
                             self.warn(
@@ -492,7 +665,7 @@ impl<'a> Elaborator<'a> {
                                 span,
                                 format!("input port '{}' is unconnected and reads as 0", p.name),
                             );
-                            let w = self.signals[p.sig as usize].ph.len();
+                            let w = self.signals[sig as usize].ph.len();
                             let (_, et) = sig_ty.unpacked_dims();
                             if sig_ty.is_packed() {
                                 TVal::Packed(vec![Lit::FALSE; w], sig_ty.clone())
@@ -507,7 +680,7 @@ impl<'a> Elaborator<'a> {
                     };
                     let len = sig_ty.element_count();
                     let piece = LvPiece {
-                        var: VarRef::Sig(p.sig),
+                        var: VarRef::Sig(sig),
                         elem: ElemSel::Static { base: 0, len },
                         lo: Pos::Const(Some(0)),
                         width: if sig_ty.is_packed() {
@@ -522,19 +695,130 @@ impl<'a> Elaborator<'a> {
                 }
                 Direction::Output => {
                     let Some(e) = conn else { continue };
-                    let pieces = self.lvalue(parent, &e)?;
+                    let mut pieces = self.lvalue(parent, &e)?;
+                    if let Some(array) = array {
+                        let width = pieces.iter().map(|p| p.width).sum();
+                        if let Some(offset) =
+                            self.array_offset(array, width, sig_ty.width(), e.span)?
+                        {
+                            pieces = self.slice_array_target(pieces, offset, sig_ty.width())?;
+                        }
+                    }
                     let target = if pieces.len() == 1 {
                         pieces[0].ty.clone()
                     } else {
                         Ty::vec(pieces.iter().map(|p| p.width).sum(), false)
                     };
-                    let v = self.read_whole(VarRef::Sig(p.sig));
+                    let v = self.read_whole(VarRef::Sig(sig));
                     let v = self.convert(v, &target, e.span)?;
                     self.drive_pieces(&pieces, v, proc, span)?;
                 }
-                _ => {
-                    return Err(self.err("S0602", p.span, "inout and ref ports are not supported"));
+                Direction::Inout => {
+                    let Some(expr) = conn else { continue };
+                    self.connect_inout(parent, sig, &expr, array, proc)?;
                 }
+                Direction::Ref => {
+                    return Err(self.err("S0602", p.span, "ref ports are not supported"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn array_offset(
+        &self,
+        array: ArrayElement,
+        actual: u32,
+        port: u32,
+        span: Span,
+    ) -> EResult<Option<u32>> {
+        if port > 0 && actual == port {
+            return Ok(None);
+        }
+        if port > 0 && port.checked_mul(array.count) == Some(actual) {
+            return Ok(Some(port * array.offset));
+        }
+        Err(self.err("S0137", span, format!("{actual}-bit instance-array connection must match its {port}-bit port or span all {} instances", array.count)))
+    }
+
+    fn slice_array_target(
+        &self,
+        mut pieces: Vec<LvPiece>,
+        lo: u32,
+        width: u32,
+    ) -> EResult<Vec<LvPiece>> {
+        let mut pos = 0;
+        let hi = lo + width;
+        let mut out = Vec::new();
+        for mut piece in pieces.drain(..).rev() {
+            let end = pos + piece.width;
+            let from = lo.max(pos);
+            let to = hi.min(end);
+            if from < to {
+                let Pos::Const(Some(start)) = piece.lo else {
+                    return Err(self.err(
+                        "S0137",
+                        piece.span,
+                        "instance-array output requires a static target",
+                    ));
+                };
+                piece.lo = Pos::Const(Some(start + from - pos));
+                piece.width = to - from;
+                piece.ty = Ty::vec(piece.width, false);
+                out.push(piece);
+            }
+            pos = end;
+        }
+        out.reverse();
+        Ok(out)
+    }
+
+    fn connect_inout(
+        &mut self,
+        parent: ScopeId,
+        sig: super::SigId,
+        expr: &Expr,
+        array: Option<ArrayElement>,
+        proc: super::ProcId,
+    ) -> EResult<()> {
+        let mut pieces = self.lvalue(parent, expr)?;
+        let width = self.signals[sig as usize].elem_width;
+        let actual: u32 = pieces.iter().map(|p| p.width).sum();
+        if let Some(array) = array {
+            if let Some(offset) = self.array_offset(array, actual, width, expr.span)? {
+                pieces = self.slice_array_target(pieces, offset, width)?;
+            }
+        } else if actual != width {
+            return Err(self.err(
+                "S0602",
+                expr.span,
+                "inout pass-through requires equal widths",
+            ));
+        }
+        let mut bit = 0;
+        for piece in pieces.iter().rev() {
+            let (VarRef::Sig(src), ElemSel::Static { base: 0, len: 1 }, Pos::Const(Some(lo))) =
+                (piece.var, &piece.elem, &piece.lo)
+            else {
+                return Err(self.err(
+                    "S0602",
+                    expr.span,
+                    "inout pass-through requires a static net",
+                ));
+            };
+            if !self.inout_sigs.contains(&src)
+                || self.signals[src as usize].elem_width < lo.saturating_add(piece.width)
+            {
+                return Err(self.err(
+                    "S0602",
+                    expr.span,
+                    "inout pass-through requires a connection to an enclosing inout port",
+                ));
+            }
+            for off in *lo..*lo + piece.width {
+                let lit = self.signals[src as usize].ph[off as usize];
+                self.drive(sig, bit, lit, proc, expr.span)?;
+                bit += 1;
             }
         }
         Ok(())

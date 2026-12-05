@@ -14,6 +14,7 @@ pub mod electrical;
 pub mod emit;
 pub mod estimate;
 pub mod ingest;
+pub mod lint;
 pub mod map;
 mod opaque;
 pub mod opt;
@@ -28,7 +29,7 @@ use std::time::Instant;
 use rusteda_core::job::{Ctx, Event, JobError};
 use rusteda_formats::liberty::Library;
 use rusteda_formats::verilog::Diagnostic;
-use rusteda_formats::verilog::{PpOptions, SourceMap, read_sources, read_texts, write};
+use rusteda_formats::verilog::{PpOptions, SourceMap, write};
 use serde::{Deserialize, Serialize};
 
 pub use ingest::{InitialValues, SourceFormat};
@@ -78,6 +79,8 @@ pub struct SynthOptions {
     pub assume_full_case: bool,
     /// Case statements marked parallel merge their items without priority (SYNTH-REQ-0225).
     pub assume_parallel_case: bool,
+    /// Enable both case assumptions when the RTL marks a case.
+    pub honor_case_pragmas: bool,
     /// Decode dynamic part-selects whose windows cannot overlap (SYNTH-REQ-0419).
     pub aligned_selects: bool,
     pub dont_use: Vec<String>,
@@ -88,6 +91,8 @@ pub struct SynthOptions {
     pub backend: map::MapBackend,
     /// Hard limits for opaque macro interface expansion.
     pub opaque_limits: elab::OpaqueLimits,
+    /// Resource budgets for RTL hierarchy and bit-level elaboration.
+    pub elab_limits: elab::ResourceLimits,
     /// Optional load-aware buffering and sizing after compact Boolean covering.
     pub electrical: Option<electrical::Options>,
     /// Optional area-capped cleanup when no timing constraints were supplied.
@@ -114,6 +119,7 @@ impl Default for SynthOptions {
             uninitialized_dont_care: false,
             assume_full_case: false,
             assume_parallel_case: false,
+            honor_case_pragmas: false,
             aligned_selects: false,
             dont_use: Vec::new(),
             effort: Effort::Medium,
@@ -121,6 +127,7 @@ impl Default for SynthOptions {
             delay_relax: 0.1,
             backend: map::MapBackend::Cpu,
             opaque_limits: elab::OpaqueLimits::default(),
+            elab_limits: elab::ResourceLimits::default(),
             electrical: None,
             default_quality: Some(Default::default()),
             electrical_corners: Vec::new(),
@@ -482,13 +489,10 @@ fn run(
         include_dirs: opts.include_dirs.clone(),
         defines,
     };
-    let (units, diags) = match src {
-        _ if parsed.is_some() => (Vec::new(), Vec::new()),
-        Sources::Files(f) => read_sources(&mut sm, f, pp),
-        Sources::Texts(t) => {
-            let refs: Vec<(&str, &str)> = t.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-            read_texts(&mut sm, &refs, pp)
-        }
+    let (rtl, diags) = if parsed.is_some() {
+        (ingest::sv::Parsed::default(), Vec::new())
+    } else {
+        ingest::sv::read(&mut sm, src, pp)
     };
     if diags.iter().any(Diagnostic::is_error) {
         return Err(fail(ctx, render(&sm, &diags), false));
@@ -521,8 +525,8 @@ fn run(
                 .then_some(UNCONSTRAINED_CARRY_WEIGHT)),
         xor_carry: matches!(carry, Carry::Xor | Carry::XorFast),
         carry_plan: plan.unwrap_or_default().to_vec(),
-        assume_full_case: opts.assume_full_case,
-        assume_parallel_case: opts.assume_parallel_case,
+        assume_full_case: opts.assume_full_case || opts.honor_case_pragmas,
+        assume_parallel_case: opts.assume_parallel_case || opts.honor_case_pragmas,
         top: opts.top.clone(),
         params,
     };
@@ -546,7 +550,7 @@ fn run(
         info = Some(low.info);
         (low.design, low.warnings + read_warnings)
     } else {
-        let (design, ediags) = elab::elaborate(&sm, &units, &eopts);
+        let (design, ediags) = elab::elaborate_parsed(&sm, &rtl, &eopts, opts.elab_limits);
         let Some(design) = design else {
             let mut all = std::mem::take(&mut messages.list);
             let rendered = render(&sm, &ediags);
@@ -996,7 +1000,7 @@ fn run(
                 xo.xor_carry = true;
                 xo.carry_cost_weight = None;
                 xo.carry_plan.clear();
-                if let Some(xd) = elab::elaborate(&sm, &units, &xo).0 {
+                if let Some(xd) = elab::elaborate_parsed(&sm, &rtl, &xo, opts.elab_limits).0 {
                     let widths: Vec<_> = xd
                         .aig
                         .add_sites
@@ -1110,7 +1114,7 @@ fn run(
     } else {
         None
     };
-    let text = write::write_netlist(&netlist);
+    let text = emit::write_with_inouts(&netlist, &design.inout_ports);
     lap(
         if electrical.is_some() {
             "write"
@@ -1155,8 +1159,8 @@ fn run(
         state_bits_retained: design.states.len(),
         after_reset: opts.after_reset.clone(),
         uninitialized_dont_care: opts.uninitialized_dont_care,
-        assume_full_case: opts.assume_full_case,
-        assume_parallel_case: opts.assume_parallel_case,
+        assume_full_case: opts.assume_full_case || opts.honor_case_pragmas,
+        assume_parallel_case: opts.assume_parallel_case || opts.honor_case_pragmas,
         aligned_selects: opts.aligned_selects,
         constant_states,
         merged_states,

@@ -188,10 +188,12 @@ fn stage_ws_check(
         || prev_synth
             .as_ref()
             .is_some_and(|s| s.uninitialized_dont_care);
-    let assume_full_case =
-        args.fe.assume_full_case || prev_synth.as_ref().is_some_and(|s| s.assume_full_case);
-    let assume_parallel_case =
-        args.fe.assume_parallel_case || prev_synth.as_ref().is_some_and(|s| s.assume_parallel_case);
+    let assume_full_case = args.fe.honor_case_pragmas
+        || args.fe.assume_full_case
+        || prev_synth.as_ref().is_some_and(|s| s.assume_full_case);
+    let assume_parallel_case = args.fe.honor_case_pragmas
+        || args.fe.assume_parallel_case
+        || prev_synth.as_ref().is_some_and(|s| s.assume_parallel_case);
 
     // The initial-value mode of the synthesis run unless given (CLI-REQ-0224).
     let initial_values = match args.fe.initial_values {

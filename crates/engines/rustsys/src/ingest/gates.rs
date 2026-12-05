@@ -343,6 +343,7 @@ fn lower_inner(g: &GateNetlist, libs: &[Library], top: Option<&str>) -> Result<L
         ports: design_ports,
         states,
         opaque_instances: Vec::new(),
+        inout_ports: Vec::new(),
     };
     check_states(&design)?;
     Ok(Lowered {

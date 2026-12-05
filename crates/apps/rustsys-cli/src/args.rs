@@ -93,6 +93,10 @@ pub enum Cmd {
     Synth(SynthArgs),
     /// The independent synthesis checker.
     Check(CheckArgs),
+    /// Check synthesizable RTL for timing, width, and connectivity defects.
+    Lint(LintArgs),
+    /// Prove equivalence between RTL or a reference netlist and a mapped netlist.
+    Lec(LecArgs),
     /// Show sections of a run or report.
     #[command(
         after_help = "Examples:\n  rustsys show top.json --section cells --sort count --reverse --limit 0\n  rustsys --runs-root runs show @check-synth --section mismatches --print tsv"
@@ -106,6 +110,47 @@ pub enum Cmd {
     Resize(ResizeArgs),
     /// Print a shell completion script.
     Completions(CompletionsArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct LintArgs {
+    #[arg(long)]
+    pub top: Option<String>,
+    /// Fail when any warning remains.
+    #[arg(long)]
+    pub strict: bool,
+    /// Treat a rule code or name as an error.
+    #[arg(long, value_name = "RULE")]
+    pub deny: Vec<String>,
+    /// Suppress a rule code or name.
+    #[arg(long, value_name = "RULE")]
+    pub allow: Vec<String>,
+    #[arg(long)]
+    pub json: bool,
+    #[arg(required = true, value_name = "FILE")]
+    pub files: Vec<PathBuf>,
+}
+
+#[derive(Args, Debug)]
+pub struct LecArgs {
+    #[arg(long, value_name = "FILE")]
+    pub gold: PathBuf,
+    #[arg(long, value_name = "FILE")]
+    pub gate: PathBuf,
+    #[arg(long = "lib", value_name = "FILE")]
+    pub libs: Vec<PathBuf>,
+    #[arg(long = "blackbox", value_name = "CELL")]
+    pub blackboxes: Vec<String>,
+    #[arg(long)]
+    pub top: Option<String>,
+    #[arg(long)]
+    pub assume_full_case: bool,
+    #[arg(long, value_name = "N", default_value_t = 2_000_000)]
+    pub max_conflicts: u64,
+    #[arg(long, value_name = "N", default_value_t = 60)]
+    pub timeout_secs: u64,
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args, Debug)]
@@ -215,6 +260,9 @@ pub struct FrontEndArgs {
     pub assume_full_case: bool,
     #[arg(long, help = o::ASSUME_PARALLEL_CASE.help)]
     pub assume_parallel_case: bool,
+    /// Honor full_case and parallel_case attributes.
+    #[arg(long)]
+    pub honor_case_pragmas: bool,
     #[arg(long = "lib", help = o::LIB.help, value_hint = clap::ValueHint::FilePath)]
     pub libs: Vec<PathBuf>,
     #[arg(long = "gate-netlist", value_name = "FILE", help = o::GATE_NETLIST.help, value_hint = clap::ValueHint::FilePath)]
@@ -253,8 +301,8 @@ impl FrontEndArgs {
             no_predefined_macros: self.no_predefined_macros,
             after_reset: self.after_reset.clone(),
             uninitialized_dont_care: self.uninitialized_dont_care,
-            assume_full_case: self.assume_full_case,
-            assume_parallel_case: self.assume_parallel_case,
+            assume_full_case: self.assume_full_case || self.honor_case_pragmas,
+            assume_parallel_case: self.assume_parallel_case || self.honor_case_pragmas,
             libs: self.libs.clone(),
             sources: self.sources.clone(),
             gate_netlist: self.gate_netlist.clone(),

@@ -118,6 +118,7 @@ fn lower_inner(g: &Graph, module: &str, mode: InitialValues) -> Result<Lowered, 
         ports,
         states,
         opaque_instances: Vec::new(),
+        inout_ports: Vec::new(),
     };
     check_states(&design)?;
     let mut messages = Vec::new();

@@ -5,6 +5,7 @@
 use crate::{
     aig::{Aig, Lit},
     elab::Design,
+    opaque::{DepthTiming, update_arrivals},
 };
 use rustc_hash::FxHashSet;
 
@@ -25,11 +26,8 @@ fn cost(g: &Aig, roots: &[Lit], boundary: &FxHashSet<u32>) -> usize {
     seen.len()
 }
 
-pub(crate) fn plan(d: &Design) -> Vec<usize> {
+fn structural_required(d: &Design) -> Vec<u32> {
     let g = &d.aig;
-    if g.add_sites.is_empty() {
-        return Vec::new();
-    }
     let roots: Vec<_> = d
         .ports
         .iter()
@@ -56,6 +54,21 @@ pub(crate) fn plan(d: &Design) -> Vec<usize> {
             required[l.node() as usize] = required[l.node() as usize].min(r.saturating_sub(1));
         }
     }
+    required
+}
+
+pub(crate) fn plan(d: &Design, timing: Option<&DepthTiming<'_>>) -> Vec<usize> {
+    let g = &d.aig;
+    if g.add_sites.is_empty() {
+        return Vec::new();
+    }
+    let (mut arrival, required) = timing.map_or_else(
+        || (None, structural_required(d)),
+        |t| {
+            let (arrival, required) = t.levels(d);
+            (Some(arrival), required)
+        },
+    );
     let mut candidate = g.clone();
     candidate.parallel_carry = false;
     candidate.carry_cost_weight = None;
@@ -84,6 +97,9 @@ pub(crate) fn plan(d: &Design) -> Vec<usize> {
                 } else {
                     super::sparse_add(&mut candidate, &s.a, &s.b, s.cin, width)
                 };
+                if let Some(levels) = &mut arrival {
+                    update_arrivals(&candidate, levels);
+                }
                 let new: Vec<_> = sum.into_iter().chain([carry]).collect();
                 let live: Vec<_> = old
                     .iter()
@@ -92,8 +108,14 @@ pub(crate) fn plan(d: &Design) -> Vec<usize> {
                     .collect();
                 if live.is_empty()
                     || !live.iter().all(|(a, b)| {
-                        let slack = required[a.node() as usize].saturating_sub(g.level(**a));
-                        candidate.level(**b) <= g.level(**a) + slack / 2
+                        let old = arrival
+                            .as_ref()
+                            .map_or_else(|| g.level(**a), |v| v[a.node() as usize]);
+                        let new = arrival
+                            .as_ref()
+                            .map_or_else(|| candidate.level(**b), |v| v[b.node() as usize]);
+                        let slack = required[a.node() as usize].saturating_sub(old);
+                        new <= old + slack / 2
                     })
                 {
                     continue;
@@ -151,7 +173,7 @@ mod tests {
                     },
                 ],
             };
-            let choices = plan(&design);
+            let choices = plan(&design, None);
             assert_eq!(choices[0], 0);
             if extra == 128 {
                 assert_eq!(choices[1], 32);
@@ -172,7 +194,7 @@ mod tests {
             ..Default::default()
         };
         let first = crate::elab::elaborate(&sm, &units, &options).0.unwrap();
-        let choices = plan(&first);
+        let choices = plan(&first, None);
         assert_eq!(choices, [0, 32]);
         let second = crate::elab::elaborate(
             &sm,

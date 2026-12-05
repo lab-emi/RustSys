@@ -126,6 +126,17 @@ pub fn timing_boundary(
     libs: &[rusteda_formats::liberty::Library],
     opts: &crate::electrical::Options,
 ) -> TimingBoundary {
+    timing_boundary_with_macros(d, seq, eligible, libs, opts, &Default::default())
+}
+
+pub(crate) fn timing_boundary_with_macros(
+    d: &Design,
+    seq: &[SeqChoice],
+    eligible: &CellLib,
+    libs: &[rusteda_formats::liberty::Library],
+    opts: &crate::electrical::Options,
+    macros: &crate::opaque::Interfaces,
+) -> TimingBoundary {
     let quant = |ns: f64| {
         (ns / eligible.time_unit_ns * library::DELAY_SCALE)
             .floor()
@@ -137,13 +148,15 @@ pub fn timing_boundary(
     let mut launches = Vec::new();
     let mut required = Vec::new();
     for p in &d.ports {
-        for &l in &p.bits {
+        for (i, &l) in p.bits.iter().enumerate() {
             if p.input {
-                launches.push((l.node(), quant(opts.input_delay_ns)));
+                launches.push((l.node(), quant(macros.launch_ns(&p.name, i, opts))));
             } else {
-                required.push(quant(
-                    opts.period_ns - opts.output_delay_ns - opts.margin_ns,
-                ));
+                required.push(
+                    macros
+                        .required_ns(&p.name, i, opts)
+                        .map_or(library::ARR_INF, quant),
+                );
             }
         }
     }

@@ -225,7 +225,7 @@ fn candidates(net: &Network, m: &Model<'_>, t: &Timing, editable: &[bool]) -> Ve
             || !editable[g]
             || gate.outputs.is_empty()
             || c.family >= m.families.len()
-            || (!c.comb && c.clock.is_none())
+            || !c.timed_driver()
             || gate
                 .outputs
                 .iter()
@@ -368,7 +368,7 @@ pub(super) fn run(
     corners: &[Library],
     ctx: Ctx<'_>,
 ) -> Result<Report, JobError<String>> {
-    let model = Model::new(libs, eligible);
+    let model = Model::for_netlist(libs, eligible, netlist).map_err(JobError::Failed)?;
     let corner_models: Vec<_> = corners
         .iter()
         .map(|l| Model::corner(&model, l, eligible))

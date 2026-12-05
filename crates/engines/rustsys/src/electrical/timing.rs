@@ -47,6 +47,30 @@ impl Timing {
         }
         v
     }
+
+    pub fn launch_gate(
+        net: &Network,
+        lib: &Model<'_>,
+        gate: usize,
+        pin: usize,
+        load: f64,
+        clock_slew: f64,
+    ) -> Value {
+        let cell = net.gates[gate].cell;
+        let Some(m) = &lib.cells[cell].macro_cell else {
+            return Self::launch(lib, cell, pin, load, clock_slew);
+        };
+        let mut v = Value::default();
+        let phases = m.launch(pin, clock_slew, load, |p| net.clock_active(lib, gate, p));
+        for (i, phase) in phases.into_iter().enumerate() {
+            if let Some((delay, slew)) = phase {
+                v.arrival[i] = delay;
+                v.slew[i] = slew;
+            }
+        }
+        v
+    }
+
     pub fn new(net: &Network, lib: &Model<'_>, opts: &Options) -> Self {
         Self::build(net, lib, opts, true)
     }
@@ -91,25 +115,16 @@ impl Timing {
                     t.load[n] += c.input_cap(pin);
                 }
             }
-            for gate in &net.gates {
+            for (g, gate) in net.gates.iter().enumerate() {
                 if !gate.active {
                     continue;
                 }
                 let c = &lib.cells[gate.cell];
-                if c.comb {
+                if c.comb || !c.timed_driver() {
                     continue;
                 }
-                if let Some(clk) = c.clock {
-                    for &(op, n) in &gate.outputs {
-                        let mut v = Value::default();
-                        for (_, to, d, s) in c.arc(clk, op, [opts.clock_slew_ns; 2], t.load[n]) {
-                            if d >= 0.0 {
-                                v.arrival[to] = v.arrival[to].max(d);
-                                v.slew[to] = v.slew[to].max(s);
-                            }
-                        }
-                        t.value[n] = v;
-                    }
+                for &(op, n) in &gate.outputs {
+                    t.value[n] = Self::launch_gate(net, lib, g, op, t.load[n], opts.clock_slew_ns);
                 }
             }
             for &g in &net.order {
@@ -129,26 +144,16 @@ impl Timing {
                 );
             }
         }
-        for gate in &net.gates {
+        for (g, gate) in net.gates.iter().enumerate() {
             if !gate.active {
                 continue;
             }
             let c = &lib.cells[gate.cell];
             for &pin in &c.data {
-                let i = c
-                    .inputs
-                    .iter()
-                    .position(|&p| p == pin)
-                    .expect("data is an input");
+                let i = c.inputs.binary_search(&pin).expect("data is an input");
                 let n = gate.inputs[i];
-                let setup = c.setup(pin, t.value[n].slew, opts.clock_slew_ns);
-                t.endpoint(
-                    n,
-                    [
-                        opts.period_ns - opts.margin_ns - setup[0],
-                        opts.period_ns - opts.margin_ns - setup[1],
-                    ],
-                );
+                let required = t.capture_required(net, lib, g, pin, n, opts);
+                t.endpoint(n, required);
             }
         }
         if parallel {
@@ -179,8 +184,17 @@ impl Timing {
             if c.comb {
                 continue;
             }
-            let Some(ip) = c.clock else { continue };
             let dc = (t.load[n] * 0.02).max(1e-5);
+            if c.macro_cell.is_some() {
+                let added = Self::launch_gate(net, lib, g, op, t.load[n] + dc, opts.clock_slew_ns);
+                for (a, b) in t.value[n].arrival.into_iter().zip(added.arrival) {
+                    if a > ABSENT / 2.0 && b > ABSENT / 2.0 {
+                        t.slope[n] = t.slope[n].max((b - a) / dc);
+                    }
+                }
+                continue;
+            }
+            let Some(ip) = c.clock else { continue };
             let slew = [opts.clock_slew_ns; 2];
             let a = c.arc_delay(ip, op, slew, t.load[n]);
             let b = c.arc_delay(ip, op, slew, t.load[n] + dc);
@@ -213,6 +227,29 @@ impl Timing {
         }
     }
 
+    fn capture_required(
+        &self,
+        net: &Network,
+        lib: &Model<'_>,
+        g: usize,
+        pin: usize,
+        input: usize,
+        opts: &Options,
+    ) -> [f64; 2] {
+        let cell = &lib.cells[net.gates[g].cell];
+        let slew = self.value[input].slew;
+        let required = opts.period_ns - opts.margin_ns;
+        if let Some(m) = &cell.macro_cell {
+            m.setup(pin, slew, opts.clock_slew_ns, |p| {
+                net.clock_active(lib, g, p)
+            })
+            .map(|setup| setup.map_or(f64::INFINITY, |s| required - s))
+        } else {
+            cell.setup(pin, slew, opts.clock_slew_ns)
+                .map(|s| required - s)
+        }
+    }
+
     /// Latest transition at one consumer pin, used to keep critical sinks near the root.
     pub fn sink_required(
         &self,
@@ -233,9 +270,9 @@ impl Timing {
                 .filter(|(_, _, d)| *d >= 0.0)
                 .map(|(_, to, d)| self.required[out][to] - d)
                 .fold(f64::INFINITY, f64::min)
-        } else if c.data.contains(&pin) {
-            let setup = c.setup(pin, self.value[input].slew, opts.clock_slew_ns);
-            opts.period_ns - opts.margin_ns - setup[0].max(setup[1])
+        } else if c.data.binary_search(&pin).is_ok() {
+            let required = self.capture_required(net, lib, g, pin, input, opts);
+            required[0].min(required[1])
         } else {
             f64::INFINITY
         }
@@ -255,8 +292,30 @@ impl Timing {
         load: f64,
         clock_slew: f64,
     ) -> [f64; 2] {
+        self.slew_at_driver_inputs(
+            net,
+            lib,
+            driver,
+            load,
+            clock_slew,
+            &net.gates[driver.0].inputs,
+        )
+    }
+
+    pub fn slew_at_driver_inputs(
+        &self,
+        net: &Network,
+        lib: &Model<'_>,
+        driver: (usize, usize, usize),
+        load: f64,
+        clock_slew: f64,
+        inputs: &[usize],
+    ) -> [f64; 2] {
         let (g, cell, op) = driver;
-        self.slew_at_load_inputs(lib, cell, op, load, clock_slew, &net.gates[g].inputs)
+        if lib.cells[cell].macro_cell.is_some() {
+            return Self::launch_gate(net, lib, g, op, load, clock_slew).slew;
+        }
+        self.slew_at_load_inputs(lib, cell, op, load, clock_slew, inputs)
     }
 
     pub fn slew_at_load_inputs(

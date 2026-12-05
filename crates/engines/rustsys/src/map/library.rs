@@ -254,7 +254,7 @@ impl CellLib {
         let mut inv_caps = Vec::new();
         let mut small = None;
         for c in &cells {
-            if special_cell_reason(c).is_some() {
+            if c.is_macro_cell || special_cell_reason(c).is_some() {
                 continue;
             }
             let ins: Vec<_> = c.inputs().collect();
@@ -343,6 +343,9 @@ impl CellLib {
         load: f64,
         slew: Option<f64>,
     ) -> Result<(), String> {
+        if c.is_macro_cell {
+            return Err("opaque macro cell".into());
+        }
         if c.dont_use {
             return Err("dont_use".into());
         }

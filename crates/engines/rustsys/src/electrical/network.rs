@@ -2,10 +2,12 @@
 // SPDX-FileCopyrightText: 2026 RustSys contributors
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use rusteda_formats::liberty::Direction;
 use rusteda_formats::verilog::write::{NlDir, NlInstance, NlModule, NlRef};
 
 use super::Options;
 use super::model::Model;
+use crate::opaque::MacroCell;
 
 #[derive(Debug, Clone)]
 pub(super) struct Gate {
@@ -69,6 +71,121 @@ fn port_refs(m: &NlModule, dir: NlDir) -> impl Iterator<Item = NlRef> + '_ {
     })
 }
 
+fn bus_widths(m: &NlModule) -> FxHashMap<&str, u32> {
+    m.ports
+        .iter()
+        .map(|p| (&p.name, p.width))
+        .chain(m.wires.iter().map(|(name, width)| (name, *width)))
+        .filter_map(|(name, width)| Some((name.as_str(), width?)))
+        .collect()
+}
+
+fn expand_macro(
+    inst: &NlInstance,
+    model: &MacroCell<'_>,
+    widths: &FxHashMap<&str, u32>,
+) -> Result<Vec<Option<NlRef>>, String> {
+    let mut connections = vec![None; model.raw.pins.len()];
+    let mut put = |pin: usize, r| {
+        if connections[pin].replace(r).is_some() {
+            return Err(format!(
+                "duplicate connection {}.{}",
+                inst.name, model.raw.pins[pin].name
+            ));
+        }
+        Ok(())
+    };
+    for (name, r) in &inst.conns {
+        if let Some(&pin) = model.pins.get(name.as_str()) {
+            put(pin, r.clone())?;
+            continue;
+        }
+        let Some(bus) = model.buses.iter().find(|b| b.name == name) else {
+            return Err(format!("unknown macro pin {}.{name}", inst.name));
+        };
+        let NlRef::Net(net) = r else {
+            return Err(format!(
+                "expected a vector connection for {}.{name}",
+                inst.name
+            ));
+        };
+        let width = bus.pins.len() as u32;
+        if widths.get(net.as_str()) != Some(&width) {
+            return Err(format!(
+                "expected a {width}-bit connection for {}.{name}",
+                inst.name
+            ));
+        }
+        for (&pin, bit) in bus.pins.iter().zip((0..width).rev()) {
+            put(pin, NlRef::Bit(net.clone(), bit))?;
+        }
+    }
+    Ok(connections)
+}
+
+fn fresh_name(used: &mut FxHashSet<String>, serial: &mut usize, prefix: &str) -> String {
+    loop {
+        let name = format!("{prefix}{serial}");
+        *serial += 1;
+        if used.insert(name.clone()) {
+            return name;
+        }
+    }
+}
+
+/// Reassemble whole Verilog ports from the pin-level refinement graph. A
+/// branch may now drive only some bits of a bus, so bridge mixed nets with
+/// bit assigns whose direction matches the macro port.
+fn macro_ports(
+    model: &MacroCell<'_>,
+    mut pins: Vec<Option<&NlRef>>,
+    widths: &FxHashMap<&str, u32>,
+    mut wire: impl FnMut(u32) -> String,
+    assigns: &mut Vec<(NlRef, NlRef)>,
+) -> Vec<(String, NlRef)> {
+    let mut ports = Vec::new();
+    for bus in &model.buses {
+        if bus.pins.iter().all(|&pin| pins[pin].is_none()) {
+            continue;
+        }
+        let width = bus.pins.len() as u32;
+        let bits = || bus.pins.iter().zip((0..width).rev());
+        let first = pins[bus.pins[0]];
+        let name = match first {
+            Some(NlRef::Bit(name, _))
+                if widths.get(name.as_str()) == Some(&width)
+                    && bits().all(|(&pin, i)| matches!(pins[pin], Some(NlRef::Bit(n, k)) if n == name && *k == i)) =>
+            {
+                name.clone()
+            }
+            _ => {
+                let name = wire(width);
+                let out = model.raw.pins[bus.pins[0]].direction == Direction::Output;
+                for (&pin, i) in bits() {
+                    if let Some(r) = pins[pin] {
+                        let bit = NlRef::Bit(name.clone(), i);
+                        assigns.push(if out { (r.clone(), bit) } else { (bit, r.clone()) });
+                    }
+                }
+                name
+            }
+        };
+        for &pin in &bus.pins {
+            pins[pin] = None;
+        }
+        ports.push((bus.name.into(), NlRef::Net(name)));
+    }
+    ports.extend(
+        model
+            .raw
+            .pins
+            .iter()
+            .zip(pins)
+            .filter_map(|(pin, r)| r.map(|r| (pin.name.clone(), r.clone()))),
+    );
+    ports
+}
+
 /// Number of full branches at this level of a minimum-size bounded-fanout tree.
 /// Each buffer replaces up to `width` sink edges by one, freeing `width - 1` slots.
 /// Keep the remaining direct edges instead of creating a partly occupied final branch.
@@ -111,9 +228,27 @@ impl Network {
         for r in port_refs(m, NlDir::Input).chain(port_refs(m, NlDir::Output)) {
             intern(&r, &mut ids, &mut refs);
         }
-        for inst in &m.instances {
-            for (_, r) in &inst.conns {
-                intern(r, &mut ids, &mut refs);
+        let widths = lib
+            .cells
+            .iter()
+            .any(|c| c.macro_cell.is_some())
+            .then(|| bus_widths(m));
+        let mut expanded = FxHashMap::default();
+        for (g, inst) in m.instances.iter().enumerate() {
+            let &cell = lib
+                .by_name
+                .get(&inst.cell)
+                .ok_or_else(|| format!("no electrical model for '{}'", inst.cell))?;
+            if let Some(model) = &lib.cells[cell].macro_cell {
+                let pins = expand_macro(inst, model, widths.as_ref().expect("macro netlist"))?;
+                for r in pins.iter().flatten() {
+                    intern(r, &mut ids, &mut refs);
+                }
+                expanded.insert(g, pins);
+            } else {
+                for (_, r) in &inst.conns {
+                    intern(r, &mut ids, &mut refs);
+                }
             }
         }
         for (a, b) in &m.assigns {
@@ -167,24 +302,33 @@ impl Network {
             net.nodes[ids[&r]].outputs += 1;
         }
         let mut protected = Vec::new();
-        for inst in &m.instances {
-            let &cell = lib
-                .by_name
-                .get(&inst.cell)
-                .ok_or_else(|| format!("no electrical model for '{}'", inst.cell))?;
+        for (g, inst) in m.instances.iter().enumerate() {
+            let cell = lib.by_name[&inst.cell];
             let c = &lib.cells[cell];
+            let macro_pins = expanded.remove(&g);
+            let connection = |pin: usize| {
+                if let Some(pins) = &macro_pins {
+                    pins[pin].as_ref()
+                } else {
+                    inst.conns
+                        .iter()
+                        .find(|(p, _)| *p == c.raw.pins[pin].name)
+                        .map(|(_, r)| r)
+                }
+            };
             let mut inputs = Vec::new();
             for &pin in &c.inputs {
-                let r = inst
-                    .conns
-                    .iter()
-                    .find(|(p, _)| *p == c.raw.pins[pin].name)
-                    .ok_or_else(|| {
-                        format!("unconnected input {}.{}", inst.name, c.raw.pins[pin].name)
-                    })?;
-                let n = ids[&r.1];
+                let r = connection(pin).ok_or_else(|| {
+                    format!("unconnected input {}.{}", inst.name, c.raw.pins[pin].name)
+                })?;
+                let n = ids[r];
                 inputs.push(n);
-                if !c.comb && !c.data.is_empty() && !c.data.contains(&pin) {
+                let protected_pin = if c.macro_cell.is_some() {
+                    c.is_clock(pin)
+                } else {
+                    !c.comb && !c.data.is_empty() && !c.data.contains(&pin)
+                };
+                if protected_pin {
                     protected.push(n);
                 }
             }
@@ -192,13 +336,10 @@ impl Network {
                 .outputs
                 .iter()
                 .filter_map(|&pin| {
-                    inst.conns
-                        .iter()
-                        .find(|(p, _)| *p == c.raw.pins[pin].name)
-                        .map(|(_, r)| {
-                            net.refs[ids[r]] = r.clone();
-                            (pin, ids[r])
-                        })
+                    connection(pin).map(|r| {
+                        net.refs[ids[r]] = r.clone();
+                        (pin, ids[r])
+                    })
                 })
                 .collect();
             net.gates.push(Gate {
@@ -223,6 +364,19 @@ impl Network {
         Ok(net)
     }
 
+    pub fn clock_active(&self, lib: &Model<'_>, gate: usize, pin: usize) -> bool {
+        let g = &self.gates[gate];
+        let i = lib.cells[g.cell]
+            .inputs
+            .binary_search(&pin)
+            .expect("clock is an input");
+        let n = g.inputs[i];
+        !matches!(self.refs[n], NlRef::Const(_))
+            && self.nodes[n]
+                .driver
+                .is_none_or(|(g, _)| lib.cells[self.gates[g].cell].timed_driver())
+    }
+
     /// Clock nets (SYNTH-REQ-0552): within the combinational fan-in of a sequential clock or
     /// enable pin, a primary input, or the output of a combinational cell with an input that is
     /// itself a clock net. Clock-tree construction owns these nets; every other net, including
@@ -232,8 +386,10 @@ impl Network {
         let mut stack = Vec::new();
         for gate in self.gates.iter().filter(|g| g.active) {
             let c = &lib.cells[gate.cell];
-            if let Some(i) = c.inputs.iter().position(|&p| Some(p) == c.clock) {
-                stack.push(gate.inputs[i]);
+            for (&pin, &node) in c.inputs.iter().zip(&gate.inputs) {
+                if c.is_clock(pin) {
+                    stack.push(node);
+                }
             }
         }
         while let Some(n) = stack.pop() {
@@ -456,7 +612,7 @@ impl Network {
             }
             let (driver, _) = self.nodes[n].driver.expect("checked");
             let c = &lib.cells[self.gates[driver].cell];
-            if !c.comb && c.clock.is_none() {
+            if !c.timed_driver() {
                 continue;
             }
             let count = tree_size(self.nodes[n].sinks.len(), opts.buffer_fanout, false);
@@ -491,44 +647,55 @@ impl Network {
         let mut cell_serial = 0usize;
         for r in &mut self.refs {
             if *r == NlRef::Net(String::new()) {
-                let name = loop {
-                    let s = format!("rs_net{net_serial}");
-                    net_serial += 1;
-                    if used.insert(s.clone()) {
-                        break s;
-                    }
-                };
+                let name = fresh_name(&mut used, &mut net_serial, "rs_net");
                 m.wires.push((name.clone(), None));
                 *r = NlRef::Net(name);
             }
         }
+        let widths = lib
+            .cells
+            .iter()
+            .any(|c| c.macro_cell.is_some())
+            .then(|| bus_widths(m));
+        let mut wires = Vec::new();
+        let mut assigns = Vec::new();
         let mut instances = Vec::new();
         for (g, gate) in self.gates.iter().enumerate() {
             if !gate.active {
                 continue;
             }
             let c = &lib.cells[gate.cell];
-            let mut conns: Vec<_> = c
+            let pins = c
                 .inputs
                 .iter()
-                .zip(&gate.inputs)
-                .map(|(&pin, &n)| (c.raw.pins[pin].name.clone(), self.refs[n].clone()))
-                .collect();
-            conns.extend(
-                gate.outputs
-                    .iter()
-                    .map(|&(pin, n)| (c.raw.pins[pin].name.clone(), self.refs[n].clone())),
-            );
+                .copied()
+                .zip(gate.inputs.iter().copied())
+                .chain(gate.outputs.iter().copied());
+            let conns = if let Some(model) = &c.macro_cell {
+                let mut connected = vec![None; c.raw.pins.len()];
+                for (p, n) in pins {
+                    connected[p] = Some(&self.refs[n]);
+                }
+                let wire = |width| {
+                    let name = fresh_name(&mut used, &mut net_serial, "rs_net");
+                    wires.push((name.clone(), Some(width)));
+                    name
+                };
+                macro_ports(
+                    model,
+                    connected,
+                    widths.as_ref().expect("macro netlist"),
+                    wire,
+                    &mut assigns,
+                )
+            } else {
+                pins.map(|(pin, n)| (c.raw.pins[pin].name.clone(), self.refs[n].clone()))
+                    .collect()
+            };
             let name = if g < self.original_gates {
                 m.instances[g].name.clone()
             } else {
-                loop {
-                    let s = format!("rs_buf{cell_serial}");
-                    cell_serial += 1;
-                    if used.insert(s.clone()) {
-                        break s;
-                    }
-                }
+                fresh_name(&mut used, &mut cell_serial, "rs_buf")
             };
             instances.push(NlInstance {
                 cell: c.raw.name.clone(),
@@ -537,5 +704,7 @@ impl Network {
             });
         }
         m.instances = instances;
+        m.wires.extend(wires);
+        m.assigns.extend(assigns);
     }
 }

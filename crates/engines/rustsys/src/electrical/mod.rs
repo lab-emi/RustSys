@@ -289,7 +289,7 @@ pub fn refine_named(
     if let Some(inc) = &opts.incremental {
         return incremental::run(netlist, libs, eligible, opts, inc, corners, ctx);
     }
-    let model = model::Model::new(libs, eligible);
+    let model = model::Model::for_netlist(libs, eligible, netlist).map_err(JobError::Failed)?;
     let corner_models: Vec<_> = corners
         .iter()
         .map(|l| model::Model::corner(&model, l, eligible))

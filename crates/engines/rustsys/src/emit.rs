@@ -259,6 +259,14 @@ pub fn state_nets(d: &Design) -> Vec<NlRef> {
 
 /// Recompute final cell statistics after equivalent-cell substitutions or buffering.
 pub fn recount(m: &NlModule, lib: &CellLib) -> EmitStats {
+    recount_with_macros(m, lib, &[])
+}
+
+pub(crate) fn recount_with_macros(
+    m: &NlModule,
+    lib: &CellLib,
+    macros: &[crate::elab::OpaqueInstance],
+) -> EmitStats {
     let mut types = FxHashMap::default();
     for c in &lib.comb {
         types.insert(
@@ -273,6 +281,9 @@ pub fn recount(m: &NlModule, lib: &CellLib) -> EmitStats {
         if let Some((name, _)) = tie {
             types.insert(name.as_str(), (lib.tie_area[i], false, false, false));
         }
+    }
+    for inst in macros {
+        types.insert(inst.cell.as_str(), (inst.area, false, false, false));
     }
     let mut s = EmitStats::default();
     for inst in &m.instances {

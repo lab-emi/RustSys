@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 RustSys contributors
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use rusteda_formats::liberty::{Cell, Direction, Library, Table};
+use rusteda_formats::verilog::write::NlModule;
 
 use crate::map::library::CellLib;
+use crate::opaque::{MacroCell, valid_interface};
 
 /// Resolve table orientation and timing-arc metadata once, outside the sizing hot path.
 #[derive(Debug, Clone, Copy)]
@@ -130,6 +132,7 @@ pub(super) struct CellModel<'a> {
     /// All synchronous inputs, including load-enable and external hold-data pins.
     pub data: Vec<usize>,
     pub clock: Option<usize>,
+    pub macro_cell: Option<MacroCell<'a>>,
     pub q_pins: [Option<usize>; 2],
     pub comb: bool,
     pub buffer: bool,
@@ -147,6 +150,14 @@ pub(super) struct CellModel<'a> {
 }
 
 impl CellModel<'_> {
+    pub fn timed_driver(&self) -> bool {
+        self.comb || self.clock.is_some() || self.macro_cell.is_some()
+    }
+
+    pub fn is_clock(&self, pin: usize) -> bool {
+        self.clock == Some(pin) || self.macro_cell.as_ref().is_some_and(|m| m.is_clock(pin))
+    }
+
     pub fn input_cap(&self, pin: usize) -> f64 {
         self.pin_caps[pin]
     }
@@ -286,15 +297,24 @@ pub(super) struct Model<'a> {
 
 impl<'a> Model<'a> {
     pub fn corner(base: &Self, lib: &'a Library, eligible: &CellLib) -> Result<Self, String> {
+        let mut macros = Vec::new();
         for c in &base.cells {
-            let alt = lib
-                .cells
-                .iter()
-                .find(|p| p.name == c.raw.name)
-                .ok_or_else(|| {
-                    format!("electrical corner {} lacks cell {}", lib.name, c.raw.name)
-                })?;
-            if alt.dont_use
+            let alt = lib.cells.iter().find(|p| p.name == c.raw.name);
+            if let Some(m) = &c.macro_cell {
+                // A standard-cell-only corner can share the primary macro view.
+                macros.push(alt.map_or((m.raw, m.library), |alt| (alt, lib)));
+            }
+            let Some(alt) = alt else {
+                if c.macro_cell.is_some() {
+                    continue;
+                }
+                return Err(format!(
+                    "electrical corner {} lacks cell {}",
+                    lib.name, c.raw.name
+                ));
+            };
+            if (c.macro_cell.is_none() && (alt.dont_use || alt.is_macro_cell))
+                || (c.macro_cell.is_some() && !valid_interface(alt))
                 || !alt.problems.is_empty()
                 || (alt.area - c.raw.area).abs() > 1e-8
                 || alt.sequentials != c.raw.sequentials
@@ -309,11 +329,50 @@ impl<'a> Model<'a> {
                 ));
             }
         }
-        Ok(Self::build(std::slice::from_ref(lib), eligible, false))
+        let mut model = Self::build(std::slice::from_ref(lib), eligible, false);
+        for (cell, library) in macros {
+            model.add_macro(cell, library);
+        }
+        Ok(model)
     }
 
     pub fn new(libs: &'a [Library], eligible: &CellLib) -> Self {
         Self::build(libs, eligible, true)
+    }
+
+    pub fn for_netlist(
+        libs: &'a [Library],
+        eligible: &CellLib,
+        netlist: &NlModule,
+    ) -> Result<Self, String> {
+        let mut model = Self::new(libs, eligible);
+        let mut wanted: FxHashSet<_> = netlist
+            .instances
+            .iter()
+            .map(|g| g.cell.as_str())
+            .filter(|&cell| !model.by_name.contains_key(cell))
+            .collect();
+        for library in libs {
+            for cell in &library.cells {
+                if !wanted.remove(cell.name.as_str()) || !cell.is_macro_cell {
+                    continue;
+                }
+                if !valid_interface(cell) {
+                    return Err(format!(
+                        "invalid Liberty interface for opaque cell '{}'",
+                        cell.name
+                    ));
+                }
+                model.add_macro(cell, library);
+            }
+        }
+        Ok(model)
+    }
+
+    fn add_macro(&mut self, cell: &'a Cell, library: &'a Library) {
+        let family = self.families.len();
+        let id = self.add(cell, library, false, family, None, None);
+        self.families.push(vec![id]);
     }
 
     fn build(libs: &'a [Library], eligible: &CellLib, with_matching: bool) -> Self {
@@ -438,7 +497,7 @@ impl<'a> Model<'a> {
     fn add(
         &mut self,
         c: &'a Cell,
-        l: &Library,
+        l: &'a Library,
         comb: bool,
         family: usize,
         data: Option<usize>,
@@ -446,6 +505,11 @@ impl<'a> Model<'a> {
     ) -> usize {
         let id = self.cells.len();
         self.by_name.insert(c.name.clone(), id);
+        let macro_cell = c.is_macro_cell.then(|| MacroCell::new(c, l));
+        let mut data: Vec<_> = data.into_iter().collect();
+        if let Some(m) = &macro_cell {
+            data.extend((0..c.pins.len()).filter(|&pin| m.has_setup(pin)));
+        }
         self.cells.push(CellModel {
             raw: c,
             inputs: c
@@ -462,7 +526,7 @@ impl<'a> Model<'a> {
                 .filter(|(_, p)| p.direction == Direction::Output)
                 .map(|(i, _)| i)
                 .collect(),
-            data: data.into_iter().collect(),
+            data,
             clock,
             q_pins: [None, None],
             comb,
@@ -472,7 +536,12 @@ impl<'a> Model<'a> {
             pin_caps: c
                 .pins
                 .iter()
-                .map(|p| {
+                .enumerate()
+                .map(|(i, p)| {
+                    if let Some(m) = &macro_cell {
+                        let [rise, fall] = m.input_caps(i);
+                        return rise.max(fall);
+                    }
                     let rise = p
                         .rise_capacitance_range
                         .map_or_else(|| p.rise_capacitance.unwrap_or(p.capacitance), |r| r.1);
@@ -514,8 +583,13 @@ impl<'a> Model<'a> {
                 .iter()
                 .map(|p| p.fanout_load.unwrap_or(l.default_fanout_load))
                 .collect(),
-            arcs: compiled_arcs(c),
-            setups: compiled_setup(c),
+            arcs: macro_cell
+                .as_ref()
+                .map_or_else(|| compiled_arcs(c), |_| Vec::new()),
+            setups: macro_cell
+                .as_ref()
+                .map_or_else(|| compiled_setup(c), |_| Vec::new()),
+            macro_cell,
             family,
             truth: None,
         });

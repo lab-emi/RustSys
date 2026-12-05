@@ -11,6 +11,7 @@ use super::parallel::{WorkLimits, WorkStats};
 use super::{design_roots, set_roots, sweep};
 use crate::aig::{Aig, Lit};
 use crate::elab::Design;
+use crate::opaque::{DepthTiming, update_arrivals};
 
 /// Collects the leaves of the maximal AND tree rooted at `n` (through uncomplemented AND fanins
 /// with a single fanout).
@@ -135,42 +136,45 @@ fn plan(aig: &Aig, id: u32, fanout: &[u32], budget: usize) -> Plan {
 
 /// Combines operands pairwise, shallowest first; among operands of equal level those of equal
 /// polarity pair first, so that wide functions of inputs map onto cells without inverters.
-fn combine(ng: &mut Aig, level: &mut Vec<u32>, mut items: Leaves, xor: bool) -> Lit {
+fn combine(
+    ng: &mut Aig,
+    mut arrival: Option<&mut Vec<u32>>,
+    mut items: Leaves,
+    xor: bool,
+    critical: bool,
+) -> Lit {
     let op = if xor { Aig::xor } else { Aig::and };
     while items.len() > 1 {
         if !xor && items.len() == 2 {
             // AND canonicalizes its operands. Sorting this last pair cannot affect the graph.
             let r = ng.and(items[0], items[1]);
-            update_levels(ng, level);
+            if let Some(a) = arrival {
+                update_arrivals(ng, a);
+            }
             return r;
         }
+        let level = |l: Lit| {
+            if critical {
+                arrival.as_ref().expect("timed cone")[l.node() as usize]
+            } else {
+                ng.level(l)
+            }
+        };
         items.sort_by(|a, b| {
-            level[b.node() as usize]
-                .cmp(&level[a.node() as usize])
+            level(*b)
+                .cmp(&level(*a))
                 .then(b.is_compl().cmp(&a.is_compl()))
                 .then(b.cmp(a))
         });
         let a = items.pop().expect("len > 1");
         let b = items.pop().expect("len > 1");
         let r = op(ng, a, b);
-        update_levels(ng, level);
+        if let Some(a) = &mut arrival {
+            update_arrivals(ng, a);
+        }
         items.push(r);
     }
     items[0]
-}
-
-/// Level bookkeeping for newly created nodes.
-fn update_levels(ng: &Aig, level: &mut Vec<u32>) {
-    while level.len() < ng.num_nodes() {
-        let id = level.len() as u32;
-        let lv = if ng.is_and(id) {
-            let (x, y) = ng.fanins(id);
-            1 + level[x.node() as usize].max(level[y.node() as usize])
-        } else {
-            0
-        };
-        level.push(lv);
-    }
 }
 
 pub fn balance(d: &mut Design) {
@@ -181,6 +185,14 @@ pub fn balance(d: &mut Design) {
 /// Shared image/fanout/liveness/levels cost about 13 bytes per old node; proposals retain at
 /// most 256 literals per node and 16K nodes per batch. No graph is copied per worker.
 pub fn balance_with_limits(d: &mut Design, limits: WorkLimits) -> WorkStats {
+    balance_timed(d, limits, None)
+}
+
+pub(crate) fn balance_timed(
+    d: &mut Design,
+    limits: WorkLimits,
+    timing: Option<&DepthTiming<'_>>,
+) -> WorkStats {
     let mut stats = WorkStats::default();
     let aig = &d.aig;
     let n = aig.num_nodes();
@@ -190,7 +202,7 @@ pub fn balance_with_limits(d: &mut Design, limits: WorkLimits) -> WorkStats {
     }
     let batch = limits.batch().min(16_384);
     let bytes = n
-        .saturating_mul(32)
+        .saturating_mul(if timing.is_some() { 44 } else { 32 })
         .saturating_add(batch * (size_of::<Plan>() + MAX_LEAVES * 4));
     if bytes > limits.max_plan_bytes {
         stats.storage_budget_reached = true;
@@ -221,11 +233,14 @@ pub fn balance_with_limits(d: &mut Design, limits: WorkLimits) -> WorkStats {
         }
     }
     let mut ng = Aig::new();
-    let mut level = vec![0u32];
+    let timing = timing.map(|t| t.levels(d));
+    let mut arrival = timing.as_ref().map(|_| vec![0]);
     let mut img = vec![Lit::FALSE; n];
     for &i in aig.inputs() {
         let l = ng.input();
-        level.push(0);
+        if let Some(new) = &mut arrival {
+            new.push(timing.as_ref().expect("timed graph").0[i as usize]);
+        }
         img[i as usize] = l;
     }
     let workers = limits.workers();
@@ -259,7 +274,11 @@ pub fn balance_with_limits(d: &mut Design, limits: WorkLimits) -> WorkStats {
                 .iter()
                 .map(|l| img[l.node() as usize].xor(l.is_compl()))
                 .collect();
-            let r = combine(&mut ng, &mut level, items, p.xor);
+            let critical = timing.as_ref().is_some_and(|(a, r)| {
+                let i = id as usize;
+                r[i] <= a[i].saturating_add(2)
+            });
+            let r = combine(&mut ng, arrival.as_mut(), items, p.xor, critical);
             img[id as usize] = r.xor(p.parity);
         }
     }

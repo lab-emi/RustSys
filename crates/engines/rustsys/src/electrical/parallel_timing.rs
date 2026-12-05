@@ -98,9 +98,8 @@ pub(super) fn initialize(t: &mut Timing, net: &Network, lib: &Model<'_>, opts: &
             }
             if let Some((g, pin)) = node.driver {
                 let c = &lib.cells[net.gates[g].cell];
-                if !c.comb && c.clock.is_some() {
-                    *value =
-                        Timing::launch(lib, net.gates[g].cell, pin, t.load[n], opts.clock_slew_ns);
+                if !c.comb && c.timed_driver() {
+                    *value = Timing::launch_gate(net, lib, g, pin, t.load[n], opts.clock_slew_ns);
                 }
             }
         });

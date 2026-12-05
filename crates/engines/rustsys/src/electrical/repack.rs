@@ -1118,10 +1118,10 @@ pub(super) fn clone_oversized(
                     {
                         return false;
                     }
-                    let slew = t.slew_at_load_inputs(
+                    let slew = t.slew_at_driver_inputs(
+                        net,
                         m,
-                        net.gates[p].cell,
-                        pin,
+                        (p, net.gates[p].cell, pin),
                         load,
                         opts.clock_slew_ns,
                         &snapshot_inputs[p],

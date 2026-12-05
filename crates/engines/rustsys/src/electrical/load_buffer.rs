@@ -24,7 +24,7 @@ pub(super) fn driver(
     let gate = &net.gates[g];
     let c = &lib.cells[gate.cell];
     if !c.comb {
-        return Timing::launch(lib, gate.cell, op, load, opts.clock_slew_ns);
+        return Timing::launch_gate(net, lib, g, op, load, opts.clock_slew_ns);
     }
     let mut value = Value::default();
     for (&pin, &input) in c.inputs.iter().zip(&gate.inputs) {
@@ -101,7 +101,7 @@ pub(super) fn run(
                 continue;
             };
             let old = &lib.cells[net.gates[g].cell];
-            if !old.comb && old.clock.is_none() {
+            if !old.timed_driver() {
                 continue;
             }
             let ports = opts.output_load_pf * node.outputs as f64;

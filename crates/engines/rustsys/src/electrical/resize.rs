@@ -101,7 +101,7 @@ fn legal_change(
                 continue;
             };
             let pc = &v.lib.cells[net.gates[parent].cell];
-            if !pc.comb && pc.clock.is_none() {
+            if !pc.timed_driver() {
                 continue;
             }
             if v.loads[n] + dc > pc.max_cap(pin).max(v.loads[n]) + 1e-12

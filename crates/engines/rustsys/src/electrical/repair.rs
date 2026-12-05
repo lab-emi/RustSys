@@ -44,7 +44,7 @@ pub(super) fn run_modes(
                     continue;
                 };
                 let c = &lib.cells[net.gates[g].cell];
-                if !c.comb && c.clock.is_none() {
+                if !c.timed_driver() {
                     continue;
                 }
                 let l = Limits::for_node(net, lib, n);

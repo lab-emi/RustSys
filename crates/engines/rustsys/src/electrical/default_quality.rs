@@ -117,7 +117,7 @@ pub fn run(
         return Ok(report);
     }
     ctx.checkpoint()?;
-    let model = Model::new(libs, eligible);
+    let model = Model::for_netlist(libs, eligible, netlist).map_err(JobError::Failed)?;
     let mut net =
         Network::with_state_aliases(netlist, &model, Some(aliases)).map_err(JobError::Failed)?;
     report.logic_depth_after = Some(depth(&net));

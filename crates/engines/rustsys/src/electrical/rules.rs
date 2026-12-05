@@ -77,7 +77,7 @@ pub(super) fn report(net: &Network, lib: &Model<'_>, t: &Timing) -> RuleReport {
         }
         if node.driver.is_some_and(|(g, _)| {
             let c = &lib.cells[net.gates[g].cell];
-            !c.comb && c.clock.is_none()
+            !c.timed_driver()
         }) {
             r.constant_nets += usize::from(bad.iter().any(|x| *x));
             continue;

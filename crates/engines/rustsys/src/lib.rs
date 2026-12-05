@@ -566,19 +566,33 @@ fn run(
             .count();
         (design, w)
     };
-    opaque::validate_interfaces(ctx, &mut design, libs)?;
-    if !design.opaque_instances.is_empty() && opts.electrical.is_some() {
-        return Err(fail(ctx, vec!["error[S0134]: synthesis electrical optimization does not yet model opaque macro buses; use physical timing closure after macro-preserving synthesis".into()], false));
-    }
-    if !design.opaque_instances.is_empty() {
-        messages.push("warning[S0134]: mapping delay and depth stop at opaque macro boundaries; SRAM internal delay and setup/hold require macro-aware static timing analysis".into());
-        warnings += 1;
-    }
+    let interfaces = opaque::validate_interfaces(ctx, &mut design, libs, opts.electrical.as_ref())?;
+    let build_lib = || {
+        // Keep complemented-leaf variants separate so mapping can reuse either polarity.
+        map::library::CellLib::build_profile(
+            libs,
+            &opts.dont_use,
+            true,
+            opts.electrical.as_ref().map(|e| e.input_slew_ns),
+        )
+        .map_err(|m| fail(ctx, vec![format!("error[S0500]: {m}")], false))
+    };
+    let early_lib = (!interfaces.timing.is_empty())
+        .then(build_lib)
+        .transpose()?;
+    let depth_timing = early_lib
+        .as_ref()
+        .zip(opts.electrical.as_ref())
+        .map(|(lib, options)| opaque::DepthTiming {
+            interfaces: &interfaces,
+            options,
+            stage_ns: (lib.comb[lib.inverter].delay[0] * lib.time_unit_ns).max(1e-6),
+        });
     // Elaboration ends after its messages, and only when it succeeded.
     lap("elaborate", Some("optimize"), &mut phase_s);
     let has_parallel_arithmetic = design.aig.has_parallel_arithmetic;
     let carry_plan = if carry == Carry::Prefix && opts.electrical.is_some() {
-        bits::carry_plan(&design)
+        bits::carry_plan(&design, depth_timing.as_ref())
     } else {
         Vec::new()
     };
@@ -647,7 +661,11 @@ fn run(
                 value: f64::from(stats.node_budget_reached || stats.storage_budget_reached),
             });
         } else if name == "balance" {
-            let stats = opt::balance::balance_with_limits(d, opt::parallel::WorkLimits::default());
+            let stats = opt::balance::balance_timed(
+                d,
+                opt::parallel::WorkLimits::default(),
+                depth_timing.as_ref(),
+            );
             opt_work.push(OptimizationWork {
                 pass: name.into(),
                 windows: stats.windows,
@@ -811,15 +829,7 @@ fn run(
     lap("optimize", Some("map"), &mut phase_s);
     ctx.checkpoint()?;
     // Mapping.
-    // Every complemented-leaf variant of a cell stays a separate match, so that covering can
-    // use whichever leaf polarities the cover already has (SYNTH-REQ-0511).
-    let lib = map::library::CellLib::build_profile(
-        libs,
-        &opts.dont_use,
-        true,
-        opts.electrical.as_ref().map(|e| e.input_slew_ns),
-    )
-    .map_err(|m| fail(ctx, vec![format!("error[S0500]: {m}")], false))?;
+    let lib = early_lib.map_or_else(build_lib, Ok)?;
     for w in &lib.warnings {
         messages.push(format!("warning[S0501]: {w}"));
     }
@@ -855,11 +865,12 @@ fn run(
     let boundary = opts
         .electrical
         .as_ref()
-        .map(|e| map::timing_boundary(&design, &seq, &lib, libs, e));
+        .map(|e| map::timing_boundary_with_macros(&design, &seq, &lib, libs, e, &interfaces));
     let bound_first = opts
         .electrical
         .as_ref()
         .is_none_or(|e| e.area_limit.is_none())
+        || !interfaces.timing.is_empty()
         || design.states.is_empty()
         || design.aig.num_ands() <= design.states.len() * 32;
     let mut mapped = map::map_with_boundary(
@@ -889,6 +900,7 @@ fn run(
         &constant_states,
         &merged_states,
     );
+    interfaces.orient_buses(&mut netlist);
     let electrical = if let Some(options) = &opts.electrical {
         lap("emit", Some("electrical"), &mut phase_s);
         let mut state_aliases = emit::state_nets(&design);
@@ -900,6 +912,7 @@ fn run(
         let r = covers::refine_with_alternatives(
             &covers::Covers {
                 design: &design,
+                interfaces: &interfaces,
                 lib: &lib,
                 seq: &seq,
                 constant_states: &constant_states,
@@ -1026,7 +1039,7 @@ fn run(
                 return Ok(out);
             }
         }
-        stats = emit::recount(&netlist, &lib);
+        stats = emit::recount_with_macros(&netlist, &lib, &design.opaque_instances);
         if !r.area_limit_met {
             messages.push(format!(
                 "warning[S0532]: final cell area {:.6} exceeds the requested limit {:.6}",
@@ -1048,9 +1061,8 @@ fn run(
     } else {
         None
     };
-    let default_quality = if let Some(limits) = opts
-        .default_quality
-        .filter(|_| electrical.is_none() && design.opaque_instances.is_empty())
+    let default_quality = if let Some(limits) =
+        opts.default_quality.filter(|_| electrical.is_none())
     {
         let mut aliases = Vec::new();
         if netlist.instances.len() <= limits.max_gates {
@@ -1080,6 +1092,7 @@ fn run(
         {
             covers::default_alternative(
                 &design,
+                &interfaces,
                 libs,
                 &opts.dont_use,
                 &constant_states,
@@ -1091,14 +1104,10 @@ fn run(
             )?;
         }
         if quality.status == "improved" {
-            stats = emit::recount(&netlist, &lib);
+            stats = emit::recount_with_macros(&netlist, &lib, &design.opaque_instances);
         }
         Some(Box::new(quality))
     } else {
-        if !design.opaque_instances.is_empty() && opts.default_quality.is_some() {
-            messages.push("warning[S0134]: unconstrained quality cleanup skipped for opaque macro buses; no timing closure is claimed".into());
-            warnings += 1;
-        }
         None
     };
     let text = write::write_netlist(&netlist);

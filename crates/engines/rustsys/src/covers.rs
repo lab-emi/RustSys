@@ -18,6 +18,7 @@ use crate::{Effort, Goal, SynthError, SynthOptions, elab, electrical, emit, fail
 /// What refining a cover needs, shared by all alternatives.
 pub(crate) struct Covers<'a> {
     pub design: &'a elab::Design,
+    pub interfaces: &'a crate::opaque::Interfaces,
     pub lib: &'a CellLib,
     pub seq: &'a [map::SeqChoice],
     pub constant_states: &'a [opt::reset::ConstantState],
@@ -99,6 +100,7 @@ impl Covers<'_> {
             self.constant_states,
             self.merged_states,
         );
+        self.interfaces.orient_buses(&mut nl);
         let r = self.refine(&mut nl)?;
         Ok((cover, nl, r))
     }
@@ -235,6 +237,7 @@ impl Carry {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn default_alternative(
     design: &elab::Design,
+    interfaces: &crate::opaque::Interfaces,
     libs: &[Library],
     dont_use: &[String],
     constants: &[opt::reset::ConstantState],
@@ -314,6 +317,7 @@ pub(crate) fn default_alternative(
             JobError::Failed(m) => fail(ctx, vec![format!("error[S0530]: {m}")], false),
         })?;
     let (mut candidate, _) = emit::emit_with_states(&d, lib, &mapped, &seq, constants, merged);
+    interfaces.orient_buses(&mut candidate);
     let mut aliases = emit::state_nets(&d);
     aliases.extend(merged.iter().map(|a| emit::state_name_ref(&d, &a.name)));
     let q = electrical::default_quality::run(

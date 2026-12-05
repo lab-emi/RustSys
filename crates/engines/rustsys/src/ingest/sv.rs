@@ -22,6 +22,80 @@ use crate::Sources;
 pub struct Parsed {
     pub units: Vec<SourceUnit>,
     pub(crate) defparams: FxHashMap<Span, Vec<ContAssign>>,
+    pub(crate) sram_uses: Option<SramUses>,
+}
+
+/// Count identifier tokens in each module and collect hierarchical member names. This is a
+/// conservative use check, including references in initializers, macro expansions, and syntax
+/// ignored by the normal elaborator. Declarations and unrelated names can only add to the count.
+#[derive(Debug, Default)]
+pub(crate) struct SramUses {
+    counts: FxHashMap<String, FxHashMap<String, usize>>,
+    members: rustc_hash::FxHashSet<String>,
+    untracked: rustc_hash::FxHashSet<String>,
+}
+
+impl SramUses {
+    pub(crate) fn only_uses(&self, module: &str, name: &str, expected: usize) -> bool {
+        !self.members.contains(name)
+            && !self.untracked.contains(module)
+            && self.counts.get(module).and_then(|m| m.get(name)) == Some(&expected)
+    }
+
+    fn record(&mut self, tokens: &[Token]) {
+        fn identifier(tok: &Tok) -> Option<&str> {
+            match tok {
+                Tok::Ident(name) | Tok::EscIdent(name) => Some(name),
+                _ => None,
+            }
+        }
+
+        let mut module = None;
+        let mut after_dot = false;
+        for (i, token) in tokens.iter().enumerate() {
+            match &token.tok {
+                Tok::Kw("module" | "macromodule" | "interface" | "program") if module.is_none() => {
+                    module = tokens[i + 1..]
+                        .iter()
+                        .find(|t| !matches!(t.tok, Tok::Kw("static" | "automatic")))
+                        .and_then(|t| identifier(&t.tok));
+                    if let Some(module) = module {
+                        self.counts.entry(module.into()).or_default();
+                    }
+                }
+                Tok::Kw("endmodule" | "endinterface" | "endprogram") => module = None,
+                Tok::Op(".*") | Tok::Op("*") if after_dot || token.tok == Tok::Op(".*") => {
+                    if let Some(module) = module {
+                        self.untracked.insert(module.into());
+                    }
+                }
+                // The parser discards intra-assignment timing controls.
+                Tok::Op("#" | "@")
+                    if i != 0 && matches!(tokens[i - 1].tok, Tok::Op("=" | "<=")) =>
+                {
+                    if let Some(module) = module {
+                        self.untracked.insert(module.into());
+                    }
+                }
+                tok => {
+                    if let Some(name) = identifier(tok) {
+                        if let Some(module) = module {
+                            let counts = self.counts.get_mut(module).unwrap();
+                            if let Some(count) = counts.get_mut(name) {
+                                *count += 1;
+                            } else {
+                                counts.insert(name.into(), 1);
+                            }
+                        }
+                        if after_dot {
+                            self.members.insert(name.into());
+                        }
+                    }
+                }
+            }
+            after_dot = token.tok == Tok::Op(".");
+        }
+    }
 }
 
 /// Uses one preprocessor across files, including definitions and included sources.
@@ -30,7 +104,19 @@ pub fn read(
     sources: &Sources,
     options: PpOptions,
 ) -> (Parsed, Vec<Diagnostic>) {
-    let mut result = Parsed::default();
+    read_with_sram_uses(sm, sources, options, false)
+}
+
+pub(crate) fn read_with_sram_uses(
+    sm: &mut SourceMap,
+    sources: &Sources,
+    options: PpOptions,
+    infer_sram: bool,
+) -> (Parsed, Vec<Diagnostic>) {
+    let mut result = Parsed {
+        sram_uses: infer_sram.then(SramUses::default),
+        ..Parsed::default()
+    };
     let mut diagnostics = Vec::new();
     let mut pp = Preprocessor::new(options);
     let len = match sources {
@@ -60,6 +146,9 @@ pub fn read(
         }
         match parse_tokens(&tokens).and_then(|unit| {
             capture(&tokens, &mut result.defparams)?;
+            if let Some(uses) = &mut result.sram_uses {
+                uses.record(&tokens);
+            }
             Ok(unit)
         }) {
             Ok(unit) => result.units.push(unit),

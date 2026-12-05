@@ -256,7 +256,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     let standalone = matches!(&cli.cmd, Cmd::Lint(_) | Cmd::Lec(_));
     let is_ws = !standalone
         && (cli.workspace.is_some()
-            || pre.has_format
+            || (pre.has_format && !matches!(&cli.cmd, Cmd::Synth(_)))
             || matches!(
                 &cli.cmd,
                 Cmd::Report(_) | Cmd::OptTiming(_) | Cmd::Resize(_)
@@ -312,7 +312,13 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 
 fn dispatch(cli: &Cli, g: &Globals) -> ExitCode {
     match &cli.cmd {
-        Cmd::Synth(a) => product(g, a.job(), &a.place, None),
+        Cmd::Synth(a) => {
+            let mut place = a.place.clone();
+            if cli.format == args::FormatArg::Json {
+                place.print = PrintArg::Json;
+            }
+            product(g, a.job(), &place, None)
+        }
         Cmd::Lint(a) => verify::lint(g, a, cli.format == args::FormatArg::Json),
         Cmd::Lec(a) => verify::lec(g, a, cli.format == args::FormatArg::Json),
         Cmd::Check(c) => match &c.what {

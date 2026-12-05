@@ -12,7 +12,9 @@ use rusteda_formats::verilog::ast::{
     StmtKind,
 };
 
-use super::module::{MAX_GENERATE_ITERATIONS, Ovr, ParamValueE, PortInfo, flatten_items};
+use super::module::{
+    MAX_GENERATE_ITERATIONS, OpaqueBinding, Ovr, ParamValueE, PortInfo, flatten_items,
+};
 use super::select::{ElemSel, LvPiece, Pos};
 use super::stmt::ident_expr;
 use super::types::{Range, Ty};
@@ -90,10 +92,12 @@ impl<'a> Elaborator<'a> {
         }
         let mut flat = Vec::new();
         flatten_items(&b.items, &mut flat);
+        let mut srams = self.sram_plans(inner, &flat);
         for it in &flat {
-            self.decl_item(inner, it, false)?;
+            self.decl_item(inner, it, false, srams.as_mut())?;
         }
-        self.items_behavior(inner, &flat)?;
+        let skip = self.retain_srams(inner, srams)?;
+        self.items_behavior(inner, &flat, &skip)?;
         self.trace(format!(
             "leave generate block {} in {:.3} s",
             self.scopes[inner].path,
@@ -218,10 +222,12 @@ impl<'a> Elaborator<'a> {
         self.declare(inner, &gv.name, Symbol::Const(Rc::new(cv)), gv.span)?;
         let mut flat = Vec::new();
         flatten_items(&b.items, &mut flat);
+        let mut srams = self.sram_plans(inner, &flat);
         for it in &flat {
-            self.decl_item(inner, it, false)?;
+            self.decl_item(inner, it, false, srams.as_mut())?;
         }
-        self.items_behavior(inner, &flat)?;
+        let skip = self.retain_srams(inner, srams)?;
+        self.items_behavior(inner, &flat, &skip)?;
         Ok(inner)
     }
 
@@ -547,8 +553,12 @@ impl<'a> Elaborator<'a> {
             pins.push(p.clone());
         }
         self.opaque_pin_bits = total;
-        self.opaque_instances
-            .push((self.scopes[child].path.clone(), m.name.name.clone(), pins));
+        self.opaque_instances.push(OpaqueBinding {
+            name: self.scopes[child].path.clone(),
+            cell: m.name.name.clone(),
+            pins,
+            sram: None,
+        });
         Ok(())
     }
 

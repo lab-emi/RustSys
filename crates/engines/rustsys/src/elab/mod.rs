@@ -19,6 +19,7 @@ mod process;
 mod resolve;
 mod select;
 mod sizing;
+mod sram;
 mod stmt;
 pub mod types;
 mod wildcards;
@@ -292,9 +293,10 @@ pub struct Elaborator<'a> {
     pub(crate) hierarchy_scopes: usize,
     pub(crate) limits: ResourceLimits,
     pub(crate) opaque_cells: rustc_hash::FxHashSet<String>,
-    pub(crate) opaque_instances: Vec<(String, String, Vec<module::PortInfo<'a>>)>,
+    pub(crate) opaque_instances: Vec<module::OpaqueBinding<'a>>,
     pub(crate) opaque_limits: OpaqueLimits,
     pub(crate) opaque_pin_bits: usize,
+    sram_config: Option<(&'a crate::ingest::sv::SramUses, u64)>,
     var_inits: Vec<(SigId, Vec<Bv>, Span)>,
     pub locals: Vec<LocalVar>,
     pub env: Option<Env>,
@@ -365,6 +367,7 @@ impl<'a> Elaborator<'a> {
             opaque_instances: Vec::new(),
             opaque_limits: OpaqueLimits::default(),
             opaque_pin_bits: 0,
+            sram_config: None,
             var_inits: Vec::new(),
             locals: Vec::new(),
             env: None,
@@ -673,6 +676,12 @@ impl<'a> Elaborator<'a> {
         is_net: bool,
         span: Span,
     ) -> EResult<SigId> {
+        let id = self.reserve_signal(name, ty, is_net, span)?;
+        self.materialize_signal(id)?;
+        Ok(id)
+    }
+
+    fn reserve_signal(&mut self, name: String, ty: Ty, is_net: bool, span: Span) -> EResult<SigId> {
         let (dims, elem) = ty.unpacked_dims();
         let elem_ty = elem.clone();
         let elem_width = elem_ty.width();
@@ -688,16 +697,7 @@ impl<'a> Elaborator<'a> {
                 format!("signal '{name}' is too large ({total} bits)"),
             ));
         }
-        if self.aig.num_nodes().saturating_add(total as usize) > self.limits.aig_nodes {
-            return Err(self.err("S0398", span, "elaboration AIG node budget reached"));
-        }
         let id = self.signals.len() as SigId;
-        let mut ph = Vec::with_capacity(total as usize);
-        for b in 0..total as u32 {
-            let l = self.aig.input();
-            self.placeholder_of.insert(l.node(), (id, b));
-            ph.push(l);
-        }
         self.signals.push(Signal {
             name,
             ty,
@@ -705,12 +705,29 @@ impl<'a> Elaborator<'a> {
             dims,
             elem_width,
             n_elems,
-            ph,
-            drivers: vec![None; total as usize],
+            ph: Vec::new(),
+            drivers: Vec::new(),
             is_net,
             span,
         });
         Ok(id)
+    }
+
+    fn materialize_signal(&mut self, id: SigId) -> EResult<()> {
+        let signal = &mut self.signals[id as usize];
+        let total = signal.elem_width * signal.n_elems;
+        if self.aig.num_nodes().saturating_add(total as usize) > self.limits.aig_nodes {
+            let span = signal.span;
+            return Err(self.err("S0398", span, "elaboration AIG node budget reached"));
+        }
+        signal.ph.reserve_exact(total as usize);
+        for b in 0..total {
+            let l = self.aig.input();
+            self.placeholder_of.insert(l.node(), (id, b));
+            signal.ph.push(l);
+        }
+        signal.drivers.resize(total as usize, None);
+        Ok(())
     }
 
     pub(crate) fn new_local(&mut self, name: &str, ty: Ty) -> LocalId {
@@ -822,7 +839,15 @@ pub fn elaborate<'a>(
     units: &'a [ast::SourceUnit],
     opts: &'a ElabOptions,
 ) -> (Option<Design>, Vec<Diagnostic>) {
-    elaborate_impl(sm, units, opts, false, None, ResourceLimits::default())
+    elaborate_impl(
+        sm,
+        units,
+        opts,
+        false,
+        None,
+        ResourceLimits::default(),
+        None,
+    )
 }
 
 /// Elaborates source read by the native preprocessor, retaining macro-expanded overrides.
@@ -832,6 +857,16 @@ pub fn elaborate_parsed<'a>(
     opts: &'a ElabOptions,
     limits: ResourceLimits,
 ) -> (Option<Design>, Vec<Diagnostic>) {
+    elaborate_synth(sm, parsed, opts, limits, None)
+}
+
+pub(crate) fn elaborate_synth<'a>(
+    sm: &'a SourceMap,
+    parsed: &'a crate::ingest::sv::Parsed,
+    opts: &'a ElabOptions,
+    limits: ResourceLimits,
+    sram_min_bits: Option<u64>,
+) -> (Option<Design>, Vec<Diagnostic>) {
     elaborate_impl(
         sm,
         &parsed.units,
@@ -839,6 +874,7 @@ pub fn elaborate_parsed<'a>(
         false,
         Some(&parsed.defparams),
         limits,
+        parsed.sram_uses.as_ref().zip(sram_min_bits),
     )
 }
 
@@ -849,7 +885,7 @@ pub fn elaborate_with_multiplier_trace<'a>(
     units: &'a [ast::SourceUnit],
     opts: &'a ElabOptions,
 ) -> (Option<Design>, Vec<Diagnostic>) {
-    elaborate_impl(sm, units, opts, true, None, ResourceLimits::default())
+    elaborate_impl(sm, units, opts, true, None, ResourceLimits::default(), None)
 }
 
 fn elaborate_impl<'a>(
@@ -859,10 +895,12 @@ fn elaborate_impl<'a>(
     trace: bool,
     defparams: Option<&'a FxHashMap<Span, Vec<ast::ContAssign>>>,
     limits: ResourceLimits,
+    sram_config: Option<(&'a crate::ingest::sv::SramUses, u64)>,
 ) -> (Option<Design>, Vec<Diagnostic>) {
     let mut e = Elaborator::new(sm, units);
     e.defparam_syntax = defparams;
     e.limits = limits;
+    e.sram_config = sram_config;
     e.prefer_narrow_muxes = opts.prefer_narrow_muxes;
     e.aligned_selects = opts.aligned_selects;
     if trace {

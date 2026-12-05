@@ -65,6 +65,8 @@ pub struct OpaqueInstance {
     pub ports: Vec<OpaquePort>,
     /// Filled from the validated technology library before netlist emission.
     pub area: f64,
+    /// RTL inference metadata, when this interface was synthesized from a memory array.
+    pub sram: Option<crate::sram_infer::Macro>,
 }
 
 /// Elaborated design. Opaque interfaces remain roots through every logic pass.
@@ -133,9 +135,9 @@ impl Elaborator<'_> {
         reserved.extend(top_ports.iter().map(|p| p.0.clone()));
         let mut opaque_instances = Vec::new();
         let mut cut_index = 0usize;
-        for (name, cell, pins) in &self.opaque_instances {
+        for binding in &self.opaque_instances {
             let mut connections = Vec::new();
-            for p in pins {
+            for p in &binding.pins {
                 let sig = p.sig.ok_or_else(|| {
                     self.err("S0134", p.span, "opaque cells require signal ports")
                 })?;
@@ -164,10 +166,11 @@ impl Elaborator<'_> {
                 });
             }
             opaque_instances.push(OpaqueInstance {
-                name: name.clone(),
-                cell: cell.clone(),
+                name: binding.name.clone(),
+                cell: binding.cell.clone(),
                 ports: connections,
                 area: 0.0,
+                sram: binding.sram.clone(),
             });
         }
         // Inputs first, in port order, so that input numbering follows the port list.

@@ -630,16 +630,21 @@ pub fn nl_to_frozen_netlist(
     m: &NlModule,
     libs: &[Library],
 ) -> Result<FrozenNetlist<'static>, Error> {
-    if let Some(frozen) = to_frozen_netlist(
-        m,
-        &|name| library_cell_pins(libs, name),
-        FrozenBuildLimits::default(),
-    )
-    .map_err(|e| Error::internal(format!("to_frozen_netlist: {e}")))?
+    nl_to_frozen_netlist_with(m, &|name| library_cell_pins(libs, name))
+}
+
+fn nl_to_frozen_netlist_with(
+    m: &NlModule,
+    cell_pins: &dyn Fn(&str) -> Option<Vec<(String, PinDir)>>,
+) -> Result<FrozenNetlist<'static>, Error> {
+    if let Some(frozen) = to_frozen_netlist(m, cell_pins, FrozenBuildLimits::default())
+        .map_err(|e| Error::internal(format!("to_frozen_netlist: {e}")))?
     {
         return Ok(frozen);
     }
-    Ok(nl_to_gate_netlist(m, libs)?.freeze())
+    to_gate_netlist(m, cell_pins)
+        .map(|netlist| netlist.freeze())
+        .map_err(|e| Error::internal(format!("to_gate_netlist: {e}")))
 }
 
 fn library_cell_pins(libs: &[Library], cell_name: &str) -> Option<Vec<(String, PinDir)>> {

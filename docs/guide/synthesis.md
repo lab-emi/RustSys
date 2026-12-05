@@ -73,6 +73,32 @@ By default, state starts arbitrarily and state elements are preserved. Do not ad
 
 Likewise, `--assume-full-case` and `--assume-parallel-case` change the semantics of annotated case statements. The default retains ordinary priority behavior, even when an annotation suggests a synthesis assumption. Every enabled assumption belongs in the report and proof record.
 
+## Infer synchronous memories
+
+```sh
+rustsys synth --lib cells.lib --out .work/mapped.v --format json \
+  --infer-sram --sram-min-bits 512 --sram-manifest .work/sram.json memory.sv
+```
+
+Inference requires at least 16 words, four bits per word, and the configured number of
+storage bits. RustSys recognizes single-port and shared-clock one-read/one-write
+templates, including active-low controls and uniform masked writes. An array with
+unsupported access or initialization keeps its register implementation and emits a note.
+
+The `rustsram.infer.v1` manifest appears in the synthesis report under `sram_manifest`.
+The optional manifest file puts one behavioral model per cell name next to it.
+Standalone synthesis otherwise puts the models next to the netlist.
+
+Both interfaces use a rising-edge `clk`, an active-high read enable `en`, and an
+independent active-high write enable `we`. `wmask` has one active-high bit per
+data bit. RustSys replicates each byte mask bit and ties the mask high for a
+full-word write. The macro reads the old word on a simultaneous read and write.
+For write-first RTL, RustSys adds registered forwarding around the macro.
+
+Supply matching RustSRAM physical views for implementation and a matching Liberty
+view for timing-constrained synthesis. When synthesis uses only a standard-cell
+library, the reported area covers the mapped standard cells.
+
 ## Other input formats
 
 The positional source extension selects BLIF (`.blif`), AIGER (`.aag`, `.aig`) or RTL. A run uses one format; AIGER takes a single file. A structural netlist is explicitly selected with `--gate-netlist` and its cell library with `--gate-lib`.

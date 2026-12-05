@@ -19,6 +19,7 @@ pub mod map;
 mod opaque;
 pub mod opt;
 pub mod sat;
+pub mod sram_infer;
 pub mod view;
 
 use covers::{Carry, map_options};
@@ -83,6 +84,9 @@ pub struct SynthOptions {
     pub honor_case_pragmas: bool,
     /// Decode dynamic part-selects whose windows cannot overlap (SYNTH-REQ-0419).
     pub aligned_selects: bool,
+    /// Replace recognized synchronous memories with opaque SRAM interfaces.
+    pub infer_sram: bool,
+    pub sram_min_bits: u64,
     pub dont_use: Vec<String>,
     pub effort: Effort,
     pub goal: Goal,
@@ -121,6 +125,8 @@ impl Default for SynthOptions {
             assume_parallel_case: false,
             honor_case_pragmas: false,
             aligned_selects: false,
+            infer_sram: false,
+            sram_min_bits: sram_infer::DEFAULT_MIN_BITS,
             dont_use: Vec::new(),
             effort: Effort::Medium,
             goal: Goal::Delay,
@@ -153,6 +159,8 @@ pub struct Report {
     /// Opaque hard macros retained with their original interfaces.
     #[serde(default)]
     pub macro_cells: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sram_manifest: Option<sram_infer::Manifest>,
     pub combinational_cells: usize,
     pub inverters: usize,
     pub logic_depth: u32,
@@ -492,7 +500,7 @@ fn run(
     let (rtl, diags) = if parsed.is_some() {
         (ingest::sv::Parsed::default(), Vec::new())
     } else {
-        ingest::sv::read(&mut sm, src, pp)
+        ingest::sv::read_with_sram_uses(&mut sm, src, pp, opts.infer_sram)
     };
     if diags.iter().any(Diagnostic::is_error) {
         return Err(fail(ctx, render(&sm, &diags), false));
@@ -533,6 +541,7 @@ fn run(
     lap("read", Some("elaborate"), &mut phase_s);
     ctx.checkpoint()?;
     let mut info = None;
+    let sram_min_bits = opts.infer_sram.then_some(opts.sram_min_bits);
     let (mut design, mut warnings) = if let Some(p) = &parsed {
         // Lowering of the other formats (SYNTH-REQ-0903 to SYNTH-REQ-0912).
         let low = ingest::lower(p, opts).map_err(|m| {
@@ -550,7 +559,8 @@ fn run(
         info = Some(low.info);
         (low.design, low.warnings + read_warnings)
     } else {
-        let (design, ediags) = elab::elaborate_parsed(&sm, &rtl, &eopts, opts.elab_limits);
+        let (design, ediags) =
+            elab::elaborate_synth(&sm, &rtl, &eopts, opts.elab_limits, sram_min_bits);
         let Some(design) = design else {
             let mut all = std::mem::take(&mut messages.list);
             let rendered = render(&sm, &ediags);
@@ -1000,7 +1010,9 @@ fn run(
                 xo.xor_carry = true;
                 xo.carry_cost_weight = None;
                 xo.carry_plan.clear();
-                if let Some(xd) = elab::elaborate_parsed(&sm, &rtl, &xo, opts.elab_limits).0 {
+                if let Some(xd) =
+                    elab::elaborate_synth(&sm, &rtl, &xo, opts.elab_limits, sram_min_bits).0
+                {
                     let widths: Vec<_> = xd
                         .aig
                         .add_sites
@@ -1065,8 +1077,9 @@ fn run(
     } else {
         None
     };
-    let default_quality = if let Some(limits) =
-        opts.default_quality.filter(|_| electrical.is_none())
+    let default_quality = if let Some(limits) = opts
+        .default_quality
+        .filter(|_| electrical.is_none() && !interfaces.unmodeled_sram)
     {
         let mut aliases = Vec::new();
         if netlist.instances.len() <= limits.max_gates {
@@ -1137,6 +1150,15 @@ fn run(
         area: stats.area,
         sequential_cells: stats.sequential,
         macro_cells: design.opaque_instances.len(),
+        sram_manifest: opts.infer_sram.then(|| {
+            sram_infer::Manifest::new(
+                design
+                    .opaque_instances
+                    .into_iter()
+                    .filter_map(|instance| instance.sram)
+                    .collect(),
+            )
+        }),
         combinational_cells: stats.combinational,
         inverters: stats.inverters,
         logic_depth: electrical.as_ref().map_or_else(

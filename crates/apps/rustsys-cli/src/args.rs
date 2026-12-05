@@ -36,7 +36,7 @@ pub struct Cli {
         value_hint = clap::ValueHint::DirPath
     )]
     pub workspace: Option<PathBuf>,
-    /// Output format in workspace mode: human-readable text or a single rusteda.v1 JSON envelope.
+    /// Output format for synthesis and workspace commands.
     #[arg(long = "format", global = true, value_enum, default_value_t = FormatArg::Text)]
     pub format: FormatArg,
     /// Worker threads of the parallel phases (0: one per available CPU).
@@ -335,6 +335,15 @@ pub struct SynthArgs {
     pub delay_relax: f64,
     #[arg(long, help = o::ALIGNED_SELECTS.help)]
     pub aligned_selects: bool,
+    /// Infer hard SRAMs and register files from synchronous RTL arrays.
+    #[arg(long)]
+    pub infer_sram: bool,
+    /// Minimum number of storage bits for SRAM inference.
+    #[arg(long, value_name = "N", default_value_t = rustsys::sram_infer::DEFAULT_MIN_BITS)]
+    pub sram_min_bits: u64,
+    /// Write the SRAM manifest and behavioral models alongside it.
+    #[arg(long, value_name = "PATH", requires = "infer_sram", value_hint = clap::ValueHint::FilePath)]
+    pub sram_manifest: Option<PathBuf>,
     #[arg(long, value_parser = positive, help = o::TIMING_PERIOD.help)]
     pub timing_period: Option<f64>,
     #[arg(long = "electrical-corner", requires = "timing_period", help = o::ELECTRICAL_CORNER.help)]
@@ -394,6 +403,9 @@ impl SynthArgs {
             },
             delay_relax: self.delay_relax,
             aligned_selects: self.aligned_selects,
+            infer_sram: self.infer_sram,
+            sram_min_bits: self.sram_min_bits,
+            sram_manifest: self.sram_manifest.clone().map(PathBuf::into_boxed_path),
             electrical_corners: self.electrical_corners.clone(),
             electrical: self
                 .timing_period

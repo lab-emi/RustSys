@@ -247,6 +247,7 @@ pub(crate) fn valid_interface(cell: &Cell) -> bool {
 #[derive(Debug, Default)]
 pub(crate) struct Interfaces {
     pub timing: FxHashMap<String, Vec<Option<f64>>>,
+    pub unmodeled_sram: bool,
     reversed_buses: FxHashMap<String, u32>,
     scalar_buses: FxHashMap<String, Vec<String>>,
 }
@@ -423,6 +424,16 @@ pub(crate) fn validate_interfaces(
     }
     let ports: FxHashMap<_, _> = design.ports.iter().map(|p| (p.name.as_str(), p)).collect();
     for instance in &mut design.opaque_instances {
+        if instance.sram.is_some() && !models.contains_key(instance.cell.as_str()) {
+            if timing.is_some() {
+                return Err(reject(format!(
+                    "timing constraints require a Liberty view for inferred SRAM {}",
+                    instance.cell
+                )));
+            }
+            result.unmodeled_sram = true;
+            continue;
+        }
         let model = models.get(instance.cell.as_str()).ok_or_else(|| {
             reject(format!(
                 "no Liberty interface for opaque cell {}",

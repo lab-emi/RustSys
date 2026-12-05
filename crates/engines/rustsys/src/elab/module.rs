@@ -42,6 +42,14 @@ pub(crate) struct PortInfo<'a> {
     pub span: Span,
 }
 
+#[derive(Debug)]
+pub(crate) struct OpaqueBinding<'a> {
+    pub name: String,
+    pub cell: String,
+    pub pins: Vec<PortInfo<'a>>,
+    pub sram: Option<crate::sram_infer::Macro>,
+}
+
 /// Maximum iterations of a generate loop.
 pub(super) const MAX_GENERATE_ITERATIONS: i64 = 65_536;
 
@@ -109,7 +117,7 @@ impl<'a> Elaborator<'a> {
                     Item::Decl(d) => {
                         let scope = self.unit_scope;
                         let t = Instant::now();
-                        self.decl_item(scope, d, false)?;
+                        self.decl_item(scope, d, false, None)?;
                         self.behavior_item(scope, d)?;
                         if self.trace {
                             self.trace(format!(
@@ -293,7 +301,7 @@ impl<'a> Elaborator<'a> {
             if let ModuleItem::Data(d) = it {
                 return Err(self.err("S0107", d.span, "package variables are not supported"));
             }
-            self.decl_item(scope, it, false)?;
+            self.decl_item(scope, it, false, None)?;
         }
         Ok(())
     }
@@ -375,6 +383,12 @@ impl<'a> Elaborator<'a> {
         }
         let mut flat = Vec::new();
         flatten_items(&m.items, &mut flat);
+        let is_opaque = self.opaque_cells.contains(&m.name.name);
+        let mut srams = if is_opaque {
+            None
+        } else {
+            self.sram_plans(scope, &flat)
+        };
         // Non-ANSI port declarations; a data declaration of the same name gives the type.
         let mut pending: Vec<(String, Direction, Span)> = Vec::new();
         let mut data_names = FxHashSet::default();
@@ -410,7 +424,7 @@ impl<'a> Elaborator<'a> {
                 }
                 r
             } else {
-                self.decl_item(scope, it, true)
+                self.decl_item(scope, it, true, srams.as_mut())
             };
             if let Err(d) = r {
                 self.port_data_names = saved;
@@ -470,8 +484,9 @@ impl<'a> Elaborator<'a> {
                 });
             }
         }
-        if !self.opaque_cells.contains(&m.name.name) {
-            self.items_behavior(scope, &flat)?;
+        if !is_opaque {
+            let skip = self.retain_srams(scope, srams)?;
+            self.items_behavior(scope, &flat, &skip)?;
         }
         Ok(ports)
     }
@@ -511,11 +526,12 @@ impl<'a> Elaborator<'a> {
     }
 
     /// Declaration pass for one item (parameters are handled by the caller at module level).
-    pub(crate) fn decl_item(
+    pub(super) fn decl_item(
         &mut self,
         scope: ScopeId,
         it: &'a ModuleItem,
         module_level: bool,
+        mut srams: Option<&mut super::sram::Plans<'a>>,
     ) -> EResult<()> {
         match it {
             ModuleItem::Param(ps) => {
@@ -620,7 +636,16 @@ impl<'a> Elaborator<'a> {
                             "this net type is not supported (SYNTH-REQ-0111)",
                         ));
                     }
-                    let sig = self.new_signal(name, t, is_net, dc.name.span)?;
+                    let defer = srams
+                        .as_deref_mut()
+                        .is_some_and(|plans| self.prepare_sram(plans, d, dc, &t, &name));
+                    let sig = if defer {
+                        let sig = self.reserve_signal(name, t, is_net, dc.name.span)?;
+                        srams.as_deref_mut().unwrap().defer(&dc.name.name, sig);
+                        sig
+                    } else {
+                        self.new_signal(name, t, is_net, dc.name.span)?
+                    };
                     self.declare(scope, &dc.name.name, Symbol::Signal(sig), dc.name.span)?;
                     if matches!(d.net, Some(ast::NetKind::Supply0 | ast::NetKind::Supply1)) {
                         let v = matches!(d.net, Some(ast::NetKind::Supply1));
@@ -662,6 +687,7 @@ impl<'a> Elaborator<'a> {
         &mut self,
         scope: ScopeId,
         items: &[&'a ModuleItem],
+        skip: &FxHashSet<usize>,
     ) -> EResult<()> {
         for it in items {
             if let ModuleItem::Defparam(span) = it {
@@ -676,7 +702,10 @@ impl<'a> Elaborator<'a> {
                 self.behavior_item(scope, it)?;
             }
         }
-        for it in items {
+        for (index, it) in items.iter().enumerate() {
+            if skip.contains(&index) {
+                continue;
+            }
             match it {
                 ModuleItem::Instance(_) if is_interface(it, &self.modules) => {}
                 ModuleItem::Instance(_)

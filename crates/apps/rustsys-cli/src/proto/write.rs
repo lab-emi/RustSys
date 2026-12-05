@@ -7,6 +7,10 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
+use rustsys::sram_infer::Manifest;
+
+use super::record::OutputRecord;
+
 /// Writes `path` through `f` into a temporary file in the same directory, then renames it into
 /// place; creates parent directories; removes the temporary file on any error.
 pub fn write_atomic(
@@ -50,6 +54,77 @@ pub fn write_json_atomic<T: serde::Serialize + ?Sized>(path: &Path, v: &T) -> io
 /// Text written atomically.
 pub fn write_text_atomic(path: &Path, text: &str) -> io::Result<()> {
     write_atomic(path, |w| w.write_all(text.as_bytes()))
+}
+
+/// Write each distinct simulation model once, then publish the optional manifest.
+pub(crate) fn write_sram_artifacts(
+    manifest: &Manifest,
+    manifest_path: Option<&Path>,
+    anchor: &Path,
+    protected: &[&Path],
+) -> io::Result<Vec<OutputRecord>> {
+    let distinct = |path: &Path| {
+        let canonical = path.canonicalize().ok();
+        if protected
+            .iter()
+            .any(|&p| p == path || (canonical.is_some() && p.canonicalize().ok() == canonical))
+        {
+            Err(io::Error::other(format!(
+                "{} conflicts with a synthesis input or output",
+                path.display()
+            )))
+        } else {
+            Ok(())
+        }
+    };
+    if let Some(path) = manifest_path {
+        distinct(path)?;
+    }
+    let mut models = std::collections::BTreeMap::new();
+    for cell in &manifest.macros {
+        models.entry(&cell.cell_name).or_insert(cell);
+    }
+    let mut outputs = Vec::new();
+    for (name, cell) in models {
+        let path = manifest_path
+            .unwrap_or(anchor)
+            .with_file_name(format!("{name}.v"));
+        let model = cell.behavioral_verilog();
+        let result = (|| {
+            distinct(&path)?;
+            if manifest_path == Some(path.as_path()) {
+                return Err(io::Error::other("model and manifest need distinct paths"));
+            }
+            match std::fs::metadata(&path) {
+                Ok(meta)
+                    if meta.len() == model.len() as u64
+                        && std::fs::read(&path)? == model.as_bytes() => {}
+                Ok(_) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "a different file already occupies the SRAM model path",
+                    ));
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => write_text_atomic(&path, &model)?,
+                Err(e) => return Err(e),
+            }
+            Ok(())
+        })();
+        result.map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
+        outputs.push(OutputRecord {
+            role: "sram-model".into(),
+            path,
+        });
+    }
+    if let Some(path) = manifest_path {
+        write_json_atomic(path, manifest)
+            .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
+        outputs.push(OutputRecord {
+            role: "sram-manifest".into(),
+            path: path.into(),
+        });
+    }
+    Ok(outputs)
 }
 
 #[cfg(test)]

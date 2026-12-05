@@ -5,6 +5,7 @@
 //!
 //! Covers: CLI-REQ-0201.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use rusteda_core::job::{Ctx, Event, JobError, Observer};
@@ -13,6 +14,7 @@ use rusteda_workspace::{
     DiagCode, Diagnostic, Envelope, Error, Invocation, JsonObject, Rev, Severity, Workspace,
     netlist,
 };
+use rustsys::sram_infer::PinDirection;
 use rustsys::view as synth_engine;
 use rustsys_check::{CheckOptions, Input, Verdict};
 
@@ -20,9 +22,10 @@ use crate::Globals;
 use crate::args::{EffortArg, FormatArg, GoalArg, SynthArgs};
 use crate::out::{Err as ProgressOutput, ProgressMode};
 use crate::proto::job::split_kv;
+use crate::proto::write::write_sram_artifacts;
 use crate::ws::{
-    DiagCollector, OutputOutcome, finish_error, finish_ok, load_libraries_from_rev,
-    load_rtl_from_rev, nl_to_frozen_netlist,
+    DiagCollector, OutputOutcome, finish_error, finish_ok, library_cell_pins,
+    load_libraries_from_rev, load_rtl_from_rev, nl_to_frozen_netlist_with,
 };
 
 pub(crate) fn parse_after_reset(values: &[String]) -> Result<Vec<(String, bool)>, Error> {
@@ -242,6 +245,8 @@ fn stage_ws_synth(
         assume_parallel_case: args.fe.assume_parallel_case || args.fe.honor_case_pragmas,
         honor_case_pragmas: args.fe.honor_case_pragmas,
         aligned_selects: args.aligned_selects,
+        infer_sram: args.infer_sram,
+        sram_min_bits: args.sram_min_bits,
         dont_use: args.dont_use.clone(),
         effort: match args.effort {
             EffortArg::Low => synth_engine::Effort::Low,
@@ -296,7 +301,34 @@ fn stage_ws_synth(
         }
     };
 
-    let frozen = nl_to_frozen_netlist(&out_mod.netlist, &libs)?;
+    let manifest = out_mod.report.sram_manifest.as_ref();
+    let macros: std::collections::BTreeMap<_, _> = manifest
+        .into_iter()
+        .flat_map(|m| &m.macros)
+        .map(|cell| (cell.cell_name.as_str(), cell))
+        .collect();
+    let frozen = nl_to_frozen_netlist_with(&out_mod.netlist, &|name| {
+        library_cell_pins(&libs, name).or_else(|| {
+            let cell = macros.get(name)?;
+            let mut pins = Vec::new();
+            for pin in &cell.pins {
+                let dir = match pin.direction {
+                    PinDirection::Input => super::PinDir::Input,
+                    PinDirection::Output => super::PinDir::Output,
+                };
+                if pin.width == 1 {
+                    pins.push((pin.name.clone(), dir));
+                } else {
+                    pins.extend(
+                        (0..pin.width)
+                            .rev()
+                            .map(|bit| (format!("{}[{bit}]", pin.name), dir)),
+                    );
+                }
+            }
+            Some(pins)
+        })
+    })?;
     let netlist_up = txn.upstream(&["rtl", "libraries"])?;
     netlist::add_to_txn(txn, &frozen, netlist_up)?;
 
@@ -335,7 +367,7 @@ fn stage_ws_synth(
         let check_collector = DiagCollector::default();
         let check_ctx = Ctx::new(None, Some(&check_collector));
         let check_opts = CheckOptions {
-            rtl: Input::Files(rtl_files),
+            rtl: Input::Files(rtl_files.clone()),
             top: Some(top),
             defines,
             include_dirs,
@@ -398,6 +430,12 @@ fn stage_ws_synth(
         txn.set_exit(exit_i32)?;
         exit_code_u8 = exit_u8;
         check_report_opt = Some(check_rep);
+    }
+
+    if let (Some(manifest), Some(path)) = (manifest, args.sram_manifest.as_deref()) {
+        let protected: Vec<_> = rtl_files.iter().map(PathBuf::as_path).collect();
+        write_sram_artifacts(manifest, Some(path), path, &protected)
+            .map_err(|e| Error::input_rejected(e.to_string()))?;
     }
 
     Ok(StagedSynth {

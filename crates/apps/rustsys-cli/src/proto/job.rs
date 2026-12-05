@@ -3,7 +3,7 @@
 
 //! Typed jobs: every option that can change a result (PROTO-REQ-0001).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rustsys::view as synth;
 use serde::{Deserialize, Serialize};
@@ -292,6 +292,15 @@ pub struct SynthJob {
     /// Decode dynamic part-selects whose windows cannot overlap (SYNTH-REQ-0419).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub aligned_selects: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub infer_sram: bool,
+    #[serde(
+        default = "sram_min_bits",
+        skip_serializing_if = "default_sram_minimum"
+    )]
+    pub sram_min_bits: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sram_manifest: Option<Box<Path>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub electrical: Option<synth::ElectricalOptions>,
     #[serde(default)]
@@ -310,6 +319,9 @@ impl Default for SynthJob {
             goal: Goal::Delay,
             delay_relax: 0.1,
             aligned_selects: false,
+            infer_sram: false,
+            sram_min_bits: sram_min_bits(),
+            sram_manifest: None,
             electrical: None,
             electrical_corners: Vec::new(),
             backend: Backend::Cpu,
@@ -317,6 +329,14 @@ impl Default for SynthJob {
             report: None,
         }
     }
+}
+
+fn sram_min_bits() -> u64 {
+    rustsys::sram_infer::DEFAULT_MIN_BITS
+}
+
+fn default_sram_minimum(bits: &u64) -> bool {
+    *bits == sram_min_bits()
 }
 
 /// A synthesis check job (CHECK-REQ-0001).
@@ -428,6 +448,9 @@ impl Job {
             Job::Synth(j) => {
                 need(&mut p, !j.fe.libs.is_empty(), "Liberty libraries (--lib)");
                 need(&mut p, !j.fe.source_files().is_empty(), "Sources");
+                if j.sram_manifest.is_some() && !j.infer_sram {
+                    p.push("--sram-manifest requires --infer-sram".into());
+                }
                 if !(j.delay_relax.is_finite() && j.delay_relax >= 0.0) {
                     p.push("Delay relaxation (--delay-relax): finite and not negative".into());
                 }

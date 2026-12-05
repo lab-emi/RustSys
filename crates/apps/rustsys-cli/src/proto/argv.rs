@@ -186,6 +186,13 @@ pub fn canonical_args(job: &Job, placement: &Placement, threads: usize) -> Vec<S
             if j.aligned_selects {
                 a.push("--aligned-selects".into());
             }
+            if j.infer_sram {
+                a.push("--infer-sram".into());
+                opt(&mut a, "--sram-min-bits", j.sram_min_bits.to_string());
+            }
+            if let Some(p) = &j.sram_manifest {
+                opt(&mut a, "--sram-manifest", path(p));
+            }
             for p in &j.electrical_corners {
                 opt(&mut a, "--electrical-corner", path(p));
             }

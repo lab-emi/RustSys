@@ -19,7 +19,7 @@ use crate::proto::exec::{ExecOptions, emit_text};
 use crate::proto::job::{CheckSynthJob, SynthJob, split_kv};
 use crate::proto::load::Report;
 use crate::proto::record::OutputRecord;
-use crate::proto::write::{write_json_atomic, write_text_atomic};
+use crate::proto::write::{write_json_atomic, write_sram_artifacts, write_text_atomic};
 
 pub(crate) fn libraries(paths: &[PathBuf], code: &str, ctx: Ctx<'_>) -> Option<Vec<Library>> {
     ctx.emit(|| Event::PhaseStarted { phase: "libraries" });
@@ -193,6 +193,8 @@ pub(crate) fn run_synth(j: &SynthJob, dir: Option<&Path>, ctx: Ctx<'_>) -> Produ
         assume_parallel_case: j.fe.assume_parallel_case,
         honor_case_pragmas: false,
         aligned_selects: j.aligned_selects,
+        infer_sram: j.infer_sram,
+        sram_min_bits: j.sram_min_bits,
         dont_use: j.dont_use.clone(),
         effort: j.effort.engine(),
         goal: j.goal.engine(),
@@ -235,6 +237,24 @@ pub(crate) fn run_synth(j: &SynthJob, dir: Option<&Path>, ctx: Ctx<'_>) -> Produ
             role: "report".into(),
             path: p.clone(),
         });
+    }
+    if let Some(manifest) = &out_mod.report.sram_manifest {
+        let sources = j.fe.source_files();
+        let protected: Vec<_> = sources
+            .iter()
+            .chain(&j.fe.libs)
+            .chain(&j.electrical_corners)
+            .chain(report_path.iter())
+            .chain(std::iter::once(&out))
+            .map(PathBuf::as_path)
+            .collect();
+        match write_sram_artifacts(manifest, j.sram_manifest.as_deref(), &out, &protected) {
+            Ok(artifacts) => outputs.extend(artifacts),
+            Err(error) => {
+                ctx.diag(|| Diag::error("S0702", error.to_string()));
+                return Produced::failed(ExitClass::Rejected);
+            }
+        }
     }
     let write_s = t.elapsed().as_secs_f64();
     let r = &out_mod.report;

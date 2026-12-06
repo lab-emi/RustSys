@@ -199,10 +199,25 @@ pub fn map_with_boundary(
                 phase_s.push(("cut_passes", t.elapsed().as_secs_f64()));
                 (mapped, limit, "cpu")
             } else {
-                let (mapped, limit, backend, steps) =
-                    gpu_passes_kind(&mut m, base_options, decision.selected, ctx)?;
-                phase_s.extend(steps);
-                (mapped, limit, backend)
+                match gpu_passes_kind(&mut m, base_options, decision.selected, ctx) {
+                    Ok((mapped, limit, backend, steps)) => {
+                        phase_s.extend(steps);
+                        (mapped, limit, backend)
+                    }
+                    Err(JobError::Cancelled) => return Err(JobError::Cancelled),
+                    Err(JobError::Failed(err)) => {
+                        ctx.diag(|| {
+                            rusteda_core::job::Diag::note(
+                                "S0539",
+                                format!("GPU backend unavailable under auto ({err}); falling back to CPU"),
+                            )
+                        });
+                        let t = std::time::Instant::now();
+                        let (mapped, limit) = m.cut_passes_cpu(base_options, ctx)?;
+                        phase_s.push(("cut_passes", t.elapsed().as_secs_f64()));
+                        (mapped, limit, "cpu")
+                    }
+                }
             }
         }
         b => {

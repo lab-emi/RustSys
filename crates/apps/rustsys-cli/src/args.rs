@@ -42,7 +42,7 @@ pub struct Cli {
     /// Worker threads of the parallel phases (0: one per available CPU).
     #[arg(long, global = true, default_value_t = 0)]
     pub threads: usize,
-    /// Compute accelerator policy (cpu, gpu, auto, metal, cuda; default: cpu or $RUSTEDA_DEVICE).
+    /// Compute accelerator policy (auto, cpu, gpu, metal, cuda; default: auto or $RUSTEDA_DEVICE).
     #[arg(long = "device", global = true, value_enum)]
     pub device: Option<DeviceArg>,
     /// Standard error keeps only errors and warnings.
@@ -88,19 +88,19 @@ pub enum ProgressArg {
     Off,
 }
 
-/// Compute accelerator selection (`--device cpu|gpu|auto|metal|cuda`, default `cpu`).
+/// Compute accelerator selection (`--device auto|cpu|gpu|metal|cuda`, default `auto`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Default)]
 pub enum DeviceArg {
     #[default]
+    Auto,
     Cpu,
     Gpu,
-    Auto,
     Metal,
     Cuda,
 }
 
 impl DeviceArg {
-    /// Resolves an optional CLI `--device` flag against `RUSTEDA_DEVICE` (default: `cpu`).
+    /// Resolves an optional CLI `--device` flag against `RUSTEDA_DEVICE` (default: `auto`).
     pub fn resolve(cli: Option<Self>) -> Self {
         if let Some(d) = cli {
             return d;
@@ -112,11 +112,12 @@ impl DeviceArg {
             .map(str::to_ascii_lowercase)
             .as_deref()
         {
+            Some("cpu") => Self::Cpu,
             Some("gpu") => Self::Gpu,
             Some("auto") => Self::Auto,
             Some("metal" | "mps") => Self::Metal,
             Some("cuda" | "cuda-native") => Self::Cuda,
-            _ => Self::Cpu,
+            _ => Self::Auto,
         }
     }
 

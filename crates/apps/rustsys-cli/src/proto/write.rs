@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
-use rustsys::sram_infer::Manifest;
+use rustsys::view::sram_infer::Manifest;
 
 use super::record::OutputRecord;
 

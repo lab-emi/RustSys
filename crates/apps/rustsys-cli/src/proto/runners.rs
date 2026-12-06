@@ -172,7 +172,7 @@ pub(crate) fn run_synth(j: &SynthJob, dir: Option<&Path>, ctx: Ctx<'_>) -> Produ
                 "S0530",
                 format!("the {} runtime no longer exists", j.backend.name()),
             )
-            .with_help("use --backend cpu, gpu or cuda")
+            .with_help("use --device or --backend cpu, gpu, auto, metal or cuda")
         });
         return Produced::failed(ExitClass::Rejected);
     };

@@ -159,6 +159,10 @@ pub(crate) fn prescan(args: &[OsString]) -> Prescan {
             }
         } else if a == "-q" || a == "--quiet" {
             out.quiet = true;
+        } else if a == "--device" {
+            if strs.get(i + 1).is_some() {
+                i += 1;
+            }
         } else if out.subcommand.is_none()
             && !a.starts_with('-')
             && known_subs.contains(&a.as_str())

@@ -69,8 +69,11 @@ fn main() {
         ("cpu".into(), cpus, MapBackend::Cpu),
         ("cpu-task".into(), cpus, MapBackend::CpuTask),
     ];
-    if cfg!(feature = "cuda") {
+    if cfg!(all(feature = "cuda", not(target_os = "macos"))) {
         synth_runs.push(("cuda".into(), cpus, MapBackend::Cuda));
+    }
+    if cfg!(all(feature = "metal", target_os = "macos")) {
+        synth_runs.push(("metal".into(), cpus, MapBackend::Metal));
     }
     println!("lanes {k}, {reps} repetitions (median), {cpus} CPUs");
     println!("synthesis           threads     total       map  map steps");

@@ -426,3 +426,159 @@ fn dash_values_parse_back() {
     assert_eq!(a.job(), job);
     assert_eq!(a.place.placement(), p);
 }
+
+#[test]
+fn device_progress_version_and_multifile_lec() {
+    let e = env("device-lec");
+
+    // --version lists metal on macOS with default features.
+    let ver = e.run(&["--version"]);
+    assert_eq!(ver.status.code(), Some(0));
+    let ver_s = text(&ver.stdout);
+    assert!(ver_s.contains("cpu"), "{ver_s}");
+    if cfg!(all(feature = "metal", target_os = "macos")) {
+        assert!(ver_s.contains("metal"), "{ver_s}");
+    }
+
+    // Unified --progress accepts always/never/live/log/off/auto and --device auto succeeds.
+    for prog in ["auto", "always", "never", "live", "log", "off"] {
+        let out = e.dir.join(format!("p_{prog}.v"));
+        let mut a = vec![
+            "--device".to_string(),
+            "auto".to_string(),
+            "--progress".to_string(),
+            prog.to_string(),
+        ];
+        a.extend(e.synth_args());
+        a.extend(["--out".into(), out.display().to_string()]);
+        let o = e.cmd().args(&a).output().unwrap();
+        assert_eq!(
+            o.status.code(),
+            Some(0),
+            "--progress {prog}: {}",
+            text(&o.stderr)
+        );
+    }
+
+    // Conflicting explicit --device and --backend return usage error A0003.
+    let mut conflict = vec!["--device".to_string(), "auto".to_string()];
+    conflict.extend(e.synth_args());
+    conflict.extend([
+        "--backend".into(),
+        "cpu".into(),
+        "--out".into(),
+        e.dir.join("conflict.v").display().to_string(),
+    ]);
+    let o = e.cmd().args(&conflict).output().unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        text(&o.stderr).contains("error[A0003]"),
+        "{}",
+        text(&o.stderr)
+    );
+
+    // Multi-file `rustsys lec` with package, header (-I), and macro (-D).
+    let inc_dir = e.dir.join("inc");
+    std::fs::create_dir_all(&inc_dir).unwrap();
+    std::fs::write(inc_dir.join("defs.svh"), "localparam int W = 4;\n").unwrap();
+    let pkg = e.dir.join("my_pkg.sv");
+    std::fs::write(
+        &pkg,
+        "package my_pkg;\n  typedef logic [3:0] nibble_t;\nendpackage\n",
+    )
+    .unwrap();
+    let top = e.dir.join("top_pkg.sv");
+    std::fs::write(
+        &top,
+        "`include \"defs.svh\"\n\
+         module top_pkg(input my_pkg::nibble_t a, b, output logic [W-1:0] y);\n\
+         `ifdef USE_XOR\n\
+           assign y = a ^ b;\n\
+         `else\n\
+           assign y = a & b;\n\
+         `endif\n\
+         endmodule\n",
+    )
+    .unwrap();
+    let gate = e.dir.join("top_pkg_mapped.v");
+    let synth = e
+        .cmd()
+        .args([
+            "synth",
+            "--lib",
+            e.lib.to_str().unwrap(),
+            "-I",
+            inc_dir.to_str().unwrap(),
+            "-D",
+            "USE_XOR",
+            "--top",
+            "top_pkg",
+            "--out",
+            gate.to_str().unwrap(),
+            pkg.to_str().unwrap(),
+            top.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(synth.status.code(), Some(0), "{}", text(&synth.stderr));
+
+    // Form 1: repeatable `--gold file1 --gold file2` with `-I` and `-D`.
+    let lec1 = e.run(&[
+        "lec",
+        "--gold",
+        pkg.to_str().unwrap(),
+        "--gold",
+        top.to_str().unwrap(),
+        "-I",
+        inc_dir.to_str().unwrap(),
+        "-D",
+        "USE_XOR",
+        "--gate",
+        gate.to_str().unwrap(),
+        "--lib",
+        e.lib.to_str().unwrap(),
+        "--top",
+        "top_pkg",
+    ]);
+    assert_eq!(
+        lec1.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        text(&lec1.stdout),
+        text(&lec1.stderr)
+    );
+    assert!(
+        text(&lec1.stdout).contains("equivalent"),
+        "{}",
+        text(&lec1.stdout)
+    );
+
+    // Form 2: space-separated `--gold file1 file2`.
+    let lec2 = e.run(&[
+        "lec",
+        "--gold",
+        pkg.to_str().unwrap(),
+        top.to_str().unwrap(),
+        "--include",
+        inc_dir.to_str().unwrap(),
+        "--define",
+        "USE_XOR",
+        "--gate",
+        gate.to_str().unwrap(),
+        "--lib",
+        e.lib.to_str().unwrap(),
+        "--top",
+        "top_pkg",
+        "--json",
+    ]);
+    assert_eq!(
+        lec2.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        text(&lec2.stdout),
+        text(&lec2.stderr)
+    );
+    let rep: serde_json::Value = serde_json::from_slice(&lec2.stdout).unwrap();
+    assert_eq!(rep["ok"], true);
+    assert_eq!(rep["status"], "equivalent");
+}

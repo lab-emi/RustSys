@@ -28,7 +28,7 @@ pub use mapper::{
 /// optimized; everything it prepares is kept for the rest of the process. Errors are ignored:
 /// the real mapping reports them.
 pub fn prewarm(libs: &[rusteda_formats::liberty::Library], dont_use: &[String], opts: MapOptions) {
-    if opts.backend == MapBackend::Cpu {
+    if matches!(opts.backend, MapBackend::Cpu | MapBackend::Auto) {
         return;
     }
     let Ok(lib) = CellLib::build(libs, dont_use) else {

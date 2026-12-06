@@ -151,16 +151,41 @@ fn gpu_netlists_equal_cpu() {
     task_equals_cpu(MapBackend::Gpu, "cuda");
 }
 
+// Apple Silicon Metal backend emits the CPU netlist byte for byte, and Auto agrees too.
+#[cfg(all(feature = "metal", target_os = "macos"))]
+#[test]
+fn metal_and_auto_netlists_equal_cpu() {
+    task_equals_cpu(MapBackend::Metal, "metal");
+    let lib = common::lib(Variant::Rich);
+    for c in cases().into_iter().take(4) {
+        let (cpu, _) = run(&c, &lib, Effort::Medium, Goal::Delay, MapBackend::Cpu)
+            .unwrap_or_else(|e| panic!("{}: {e}", c.name));
+        let (auto_text, ran) = run(&c, &lib, Effort::Medium, Goal::Delay, MapBackend::Auto)
+            .unwrap_or_else(|e| panic!("{} on auto: {e}", c.name));
+        assert!(ran == "cpu" || ran == "metal", "unexpected backend {ran}");
+        assert_eq!(auto_text, cpu, "{}: auto netlist differs", c.name);
+    }
+}
+
 // SYNTH-REQ-0516: a runtime that this build lacks is an input error, not a silent fallback.
 #[test]
 fn missing_runtime_is_an_error() {
     let lib = common::lib(Variant::Minimal);
     let c = &cases()[0];
+    let has_metal = cfg!(all(feature = "metal", target_os = "macos"));
     if !cfg!(feature = "cuda") {
-        for backend in [MapBackend::Cuda, MapBackend::Gpu] {
-            let e = run(c, &lib, Effort::Low, Goal::Delay, backend)
-                .expect_err("missing runtime must fail");
-            assert!(e.contains("error[S0530]"), "{e}");
-        }
+        let e = run(c, &lib, Effort::Low, Goal::Delay, MapBackend::Cuda)
+            .expect_err("missing cuda runtime must fail");
+        assert!(e.contains("error[S0530]"), "{e}");
+    }
+    if !has_metal {
+        let e = run(c, &lib, Effort::Low, Goal::Delay, MapBackend::Metal)
+            .expect_err("missing metal runtime must fail");
+        assert!(e.contains("error[S0530]"), "{e}");
+    }
+    if !cfg!(feature = "cuda") && !has_metal {
+        let e = run(c, &lib, Effort::Low, Goal::Delay, MapBackend::Gpu)
+            .expect_err("missing gpu runtime must fail");
+        assert!(e.contains("error[S0530]"), "{e}");
     }
 }

@@ -27,6 +27,10 @@ pub enum MapBackend {
     Cpu,
     /// The cut-pass task on the first GPU backend of this build that passes its self-test.
     Gpu,
+    /// Choose CPU or GPU automatically from the workload profile and host hardware.
+    Auto,
+    /// The cut-pass task on its Apple Silicon Metal backend.
+    Metal,
     /// The cut-pass task on its CUDA backend.
     Cuda,
     /// The cut-pass task on its CPU backend: the kernels' semantics executed on the host, for

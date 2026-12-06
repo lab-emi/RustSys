@@ -330,7 +330,11 @@ pub(super) fn write(
             "base":"exported","step":"exported",
             "base_obligations":base,"step_obligations":step})
     }).collect();
-    let semantics = if reset_reachable { "reset_reachable" } else { "arbitrary_initial" };
+    let semantics = if reset_reachable {
+        "reset_reachable"
+    } else {
+        "arbitrary_initial"
+    };
     let scope = if reset_reachable {
         "equivalence from reset only: both models start from their deterministic asynchronous reset; implementation states outside the image of the state map (invalid element codes) and power-up without reset are not covered"
     } else {

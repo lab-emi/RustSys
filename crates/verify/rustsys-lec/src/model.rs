@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
-use std::path::Path;
+use std::path::PathBuf;
 use std::time::Instant;
 
 use rusteda_formats::{
@@ -37,7 +37,7 @@ use crate::{Options, Stop, now_before};
 
 pub(super) fn build(
     circuit: &mut Circuit,
-    gold: &str,
+    gold: &[(String, String)],
     gate: &str,
     libs: &[Library],
     unread: &[Unread],
@@ -45,7 +45,6 @@ pub(super) fn build(
     deadline: Instant,
 ) -> Result<(RtlModel, NetModel), Stop> {
     let mut gold_map = SourceMap::new();
-    let gold_name = options.gold.display().to_string();
     let gate_name = options.gate.display().to_string();
     let mut boxes: BTreeMap<String, Option<Vec<MacroPin>>> = options
         .blackboxes
@@ -68,13 +67,28 @@ pub(super) fn build(
             boxes.insert(cell.name.clone(), Some(shape));
         }
     }
-    let includes = |path: &Path| path.parent().map(Path::to_path_buf).into_iter().collect();
+    let mut include_dirs: Vec<PathBuf> = Vec::new();
+    for dir in &options.include_dirs {
+        if !include_dirs.contains(dir) {
+            include_dirs.push(dir.clone());
+        }
+    }
+    for path in &options.gold {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let dir = parent.to_path_buf();
+            if !include_dirs.contains(&dir) {
+                include_dirs.push(dir);
+            }
+        }
+    }
+    let mut defines = vec![("SYNTHESIS".into(), String::new())];
+    defines.extend(options.defines.iter().cloned());
     let (mut parsed, diags) = sv::read(
         &mut gold_map,
-        &Sources::Texts(vec![(gold_name.clone(), gold.into())]),
+        &Sources::Texts(gold.to_vec()),
         PpOptions {
-            include_dirs: includes(&options.gold),
-            defines: vec![("SYNTHESIS".into(), String::new())],
+            include_dirs,
+            defines,
         },
     );
     parse_diags(&gold_map, &diags)?;
@@ -163,8 +177,7 @@ pub(super) fn build(
     let reference = if structural_gold {
         let mut sm = SourceMap::new();
         let units =
-            netlist::read_structural(&mut sm, &Input::Texts(vec![(gold_name, gold.into())]))
-                .map_err(Stop::input)?;
+            netlist::read_structural(&mut sm, &Input::Texts(gold.to_vec())).map_err(Stop::input)?;
         let mut remaining_bits = options.limits.circuit_definitions;
         for item in units.iter().flat_map(|u| &u.items) {
             if let Item::Module(module) = item

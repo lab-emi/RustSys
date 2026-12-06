@@ -22,7 +22,7 @@ use proto::job::Job;
 use proto::record::{RunLocation, read_record, resolve};
 use proto::{Diag, ExitClass};
 
-use args::{CheckCmd, Cli, Cmd, ColorArg, PrintArg, ProgressArg};
+use args::{CheckCmd, Cli, Cmd, ColorArg, DeviceArg, PrintArg, ProgressArg};
 use out::{Err, ProgressMode};
 
 /// GPU runtimes of this build, CPU first.
@@ -31,10 +31,13 @@ pub fn runtimes() -> Vec<&'static str> {
     if cfg!(feature = "cuda") {
         v.push("cuda");
     }
+    if cfg!(all(feature = "metal", target_os = "macos")) {
+        v.push("metal");
+    }
     v
 }
 
-/// `0.1.0 (runtimes: cpu, cuda)`.
+/// `0.1.0 (runtimes: cpu, cuda, metal)`.
 pub fn long_version() -> &'static str {
     static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     V.get_or_init(|| {
@@ -59,6 +62,7 @@ pub(crate) struct Globals {
     pub verbose: bool,
     pub mode: ProgressMode,
     pub threads: usize,
+    pub device: Option<DeviceArg>,
     pub runs_root: Option<PathBuf>,
     pub arguments: Vec<String>,
 }
@@ -220,9 +224,9 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     };
     let color = color_on(cli.color);
     let mode = match cli.progress {
-        Some(ProgressArg::Live) => ProgressMode::Live,
+        Some(ProgressArg::Live | ProgressArg::Always) => ProgressMode::Live,
         Some(ProgressArg::Log) => ProgressMode::Log,
-        Some(ProgressArg::Off) => ProgressMode::Off,
+        Some(ProgressArg::Off | ProgressArg::Never) => ProgressMode::Off,
         None if cli.verbose => ProgressMode::Log,
         None | Some(ProgressArg::Auto) => {
             if cli.quiet {
@@ -242,6 +246,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         verbose: cli.verbose,
         mode: if cli.quiet { ProgressMode::Off } else { mode },
         threads: cli.threads,
+        device: cli.device,
         runs_root: cli.runs_root.clone().or_else(|| {
             std::env::var_os("RUSTSYS_RUNS_ROOT")
                 .filter(|v| !v.is_empty())
@@ -313,11 +318,21 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 fn dispatch(cli: &Cli, g: &Globals) -> ExitCode {
     match &cli.cmd {
         Cmd::Synth(a) => {
+            let backend = match a.resolve_backend(cli.device) {
+                Ok(b) => b,
+                Err(msg) => {
+                    g.err("rustsys").diag(
+                        &Diag::error("A0003", msg)
+                            .with_help("rustsys synth --help lists every option"),
+                    );
+                    return ExitCode::from(1);
+                }
+            };
             let mut place = a.place.clone();
             if cli.format == args::FormatArg::Json {
                 place.print = PrintArg::Json;
             }
-            product(g, a.job(), &place, None)
+            product(g, a.job_with_backend(backend), &place, None)
         }
         Cmd::Lint(a) => verify::lint(g, a, cli.format == args::FormatArg::Json),
         Cmd::Lec(a) => verify::lec(g, a, cli.format == args::FormatArg::Json),

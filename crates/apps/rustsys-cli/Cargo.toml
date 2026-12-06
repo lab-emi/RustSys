@@ -22,9 +22,11 @@ name = "backends"
 harness = false
 
 [features]
-default = ["cuda"]
+default = ["cuda", "metal"]
 # GPU runtime of the mapping backend (SYNTH-REQ-0516).
 cuda = ["rustsys/cuda"]
+# Apple Silicon Metal GPU runtime of the mapping backend.
+metal = ["rustsys/metal"]
 
 [dependencies]
 rusteda-core.workspace = true

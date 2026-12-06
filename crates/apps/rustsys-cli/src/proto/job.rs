@@ -36,6 +36,8 @@ pub enum Backend {
     #[default]
     Cpu,
     Gpu,
+    Auto,
+    Metal,
     #[serde(alias = "cuda-native")]
     Cuda,
     /// Kept only so that old run records load; cannot run.
@@ -47,6 +49,8 @@ impl Backend {
         match self {
             Backend::Cpu => "cpu",
             Backend::Gpu => "gpu",
+            Backend::Auto => "auto",
+            Backend::Metal => "metal",
             Backend::Cuda => "cuda",
             Backend::Wgpu => "wgpu",
         }
@@ -56,6 +60,8 @@ impl Backend {
         match self {
             Backend::Cpu => Some(synth::MapBackend::Cpu),
             Backend::Gpu => Some(synth::MapBackend::Gpu),
+            Backend::Auto => Some(synth::MapBackend::Auto),
+            Backend::Metal => Some(synth::MapBackend::Metal),
             Backend::Cuda => Some(synth::MapBackend::Cuda),
             Backend::Wgpu => None,
         }
@@ -332,7 +338,7 @@ impl Default for SynthJob {
 }
 
 fn sram_min_bits() -> u64 {
-    rustsys::sram_infer::DEFAULT_MIN_BITS
+    rustsys::view::sram_infer::DEFAULT_MIN_BITS
 }
 
 fn default_sram_minimum(bits: &u64) -> bool {

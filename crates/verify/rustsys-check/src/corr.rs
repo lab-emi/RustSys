@@ -252,13 +252,12 @@ pub(crate) fn excluded_relations(
         .enumerate()
         .map(|(i, st)| (st.name.as_str(), i))
         .collect();
-    let cells: HashMap<&str, usize> = s
-        .nm
-        .seq
-        .iter()
-        .enumerate()
-        .map(|(i, x)| (x.inst.as_str(), i))
-        .collect();
+    let cells: HashMap<&str, usize> =
+        s.nm.seq
+            .iter()
+            .enumerate()
+            .map(|(i, x)| (x.inst.as_str(), i))
+            .collect();
     let mut out = HashSet::with_capacity(list.len());
     for x in list {
         let si = *rtl

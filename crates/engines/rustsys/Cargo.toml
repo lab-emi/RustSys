@@ -21,6 +21,8 @@ serde.workspace = true
 [features]
 # CUDA backend of the mapper's cut passes (SYNTH-REQ-0516).
 cuda = ["rusteda-compute/cuda"]
+# Apple Silicon Metal backend of the mapper's cut passes.
+metal = ["rusteda-compute/metal"]
 
 [dev-dependencies]
 rustsys-fixtures.workspace = true

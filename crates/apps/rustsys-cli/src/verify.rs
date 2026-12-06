@@ -76,6 +76,8 @@ pub(crate) fn lec(g: &Globals, args: &crate::args::LecArgs, format_json: bool) -
         gold: args.gold.clone(),
         gate: args.gate.clone(),
         libs: args.libs.clone(),
+        include_dirs: args.include.clone(),
+        defines: crate::proto::job::split_kv(&args.define),
         blackboxes: args.blackboxes.clone(),
         top: args.top.clone(),
         assume_full_case: args.assume_full_case,

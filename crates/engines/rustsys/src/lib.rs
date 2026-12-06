@@ -339,7 +339,7 @@ fn synthesize_effort(
     opts: &SynthOptions,
     ctx: Ctx<'_>,
 ) -> Result<SynthOutput, JobError<SynthError>> {
-    if opts.backend == map::MapBackend::Cpu {
+    if matches!(opts.backend, map::MapBackend::Cpu | map::MapBackend::Auto) {
         return run(src, libs, opts, None, ctx, Carry::Prefix, None);
     }
     std::thread::scope(|s| {

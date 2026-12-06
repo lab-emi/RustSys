@@ -47,9 +47,11 @@ impl Default for ResourceLimits {
 
 #[derive(Debug, Clone)]
 pub struct Options {
-    pub gold: PathBuf,
+    pub gold: Vec<PathBuf>,
     pub gate: PathBuf,
     pub libs: Vec<PathBuf>,
+    pub include_dirs: Vec<PathBuf>,
+    pub defines: Vec<(String, String)>,
     pub blackboxes: Vec<String>,
     pub top: Option<String>,
     pub assume_full_case: bool,
@@ -144,8 +146,16 @@ fn source(path: &Path, remaining: &mut usize) -> Result<String, Stop> {
 }
 
 fn prove(options: &Options, deadline: Instant) -> Result<fraig::Outcome, Stop> {
+    if options.gold.is_empty() {
+        return Err(Stop::input("at least one --gold file is required"));
+    }
     let mut source_bytes = options.limits.source_bytes;
-    let gold = source(&options.gold, &mut source_bytes)?;
+    let mut gold = Vec::with_capacity(options.gold.len());
+    for path in &options.gold {
+        now_before(deadline)?;
+        let text = source(path, &mut source_bytes)?;
+        gold.push((path.display().to_string(), text));
+    }
     let gate = source(&options.gate, &mut source_bytes)?;
     let mut library_bytes = options.limits.library_bytes;
     let mut libs = Vec::new();

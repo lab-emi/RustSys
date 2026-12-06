@@ -13,12 +13,13 @@ use rayon::prelude::*;
 use rusteda_compute::cut::{
     self, CutPassProblem, CutPassSession, CutRow, Imp, MatchTable, PassCosts, PassOutput, Readback,
 };
+use rusteda_compute::device::{DeviceChoice, DeviceDecision, WorkloadProfile, select_device};
 use rusteda_compute::{BackendKind, ComputeError};
+use rusteda_core::job::{Ctx, Diag, Event};
 
 use super::cuts::Cut;
 use super::library::{AF_MAX, ARR_INF, Match};
 use super::mapper::{Choice, Impl, MapOptions, Mapped, Mapper, Rank, pass_step, relaxed};
-use rusteda_core::job::Ctx;
 
 /// The problem of a mapper, owned, and the matches in table order to decode implementations.
 struct Lowered {
@@ -331,6 +332,57 @@ pub(super) type CutPassesOut = (
     &'static str,
     Vec<(&'static str, f64)>,
 );
+
+/// Selects the execution backend for [`MapBackend::Auto`] from the cut-mapping workload profile
+/// and host hardware, emitting the [`DeviceDecision`] telemetry into `ctx`.
+pub(super) fn select_auto_backend(
+    m: &Mapper,
+    opts: MapOptions,
+    ctx: Ctx<'_>,
+) -> Result<DeviceDecision, ComputeError> {
+    let and_nodes: usize = m.levels.iter().map(Vec::len).sum();
+    let levels = m.levels.len();
+    let max_cuts = u32::try_from(opts.max_cuts).unwrap_or(u32::MAX);
+    let passes = 1 + opts.area_passes;
+    let nodes = m.aig.num_nodes() as u64;
+    let slots = u64::from(max_cuts).saturating_add(1);
+    let cut_table_bytes = nodes
+        .saturating_mul(slots)
+        .saturating_mul(size_of::<CutRow>() as u64);
+    let aux_bytes = nodes.saturating_mul(64);
+    let lib_bytes = (m.lib.table.len() as u64).saturating_mul(32)
+        + (m.lib.comb.len() as u64).saturating_mul(40);
+    let working_set = cut_table_bytes
+        .saturating_add(aux_bytes)
+        .saturating_add(lib_bytes);
+    let threads = rayon::current_num_threads();
+    let gpu_kernel_available = cfg!(any(
+        feature = "cuda",
+        all(feature = "metal", target_os = "macos")
+    )) && opts.max_cuts <= cut::MAX_CUTS as usize;
+    let profile = WorkloadProfile::cut_mapping(
+        and_nodes,
+        levels,
+        max_cuts,
+        passes,
+        working_set,
+        threads,
+        gpu_kernel_available,
+    );
+    let decision = select_device(DeviceChoice::Auto, &profile)?;
+    ctx.emit(|| Event::Metric {
+        name: "map_auto_predicted_cpu_ms",
+        value: decision.predicted_cpu_ms,
+    });
+    if let Some(gpu_ms) = decision.predicted_gpu_ms {
+        ctx.emit(|| Event::Metric {
+            name: "map_auto_predicted_gpu_ms",
+            value: gpu_ms,
+        });
+    }
+    ctx.diag(|| Diag::note("S0539", decision.summary_line()));
+    Ok(decision)
+}
 
 /// Runs the delay and area-flow passes on backend `kind` of the cut-pass task; returns the cover,
 /// the delay bound and the backend used.

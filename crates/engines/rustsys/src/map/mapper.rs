@@ -190,6 +190,21 @@ pub fn map_with_boundary(
             phase_s.push(("cut_passes", t.elapsed().as_secs_f64()));
             (mapped, limit, "cpu")
         }
+        MapBackend::Auto => {
+            let decision = super::compute::select_auto_backend(&m, base_options, ctx)
+                .map_err(|e| JobError::Failed(format!("auto device selection: {e}")))?;
+            if decision.selected == rusteda_compute::BackendKind::Cpu {
+                let t = std::time::Instant::now();
+                let (mapped, limit) = m.cut_passes_cpu(base_options, ctx)?;
+                phase_s.push(("cut_passes", t.elapsed().as_secs_f64()));
+                (mapped, limit, "cpu")
+            } else {
+                let (mapped, limit, backend, steps) =
+                    gpu_passes_kind(&mut m, base_options, decision.selected, ctx)?;
+                phase_s.extend(steps);
+                (mapped, limit, backend)
+            }
+        }
         b => {
             let (mapped, limit, backend, steps) = gpu_passes(&mut m, base_options, b, ctx)?;
             phase_s.extend(steps);
@@ -268,9 +283,20 @@ fn gpu_passes(
     use rusteda_compute::BackendKind;
     let kind = match b {
         MapBackend::Cuda => BackendKind::Cuda,
+        MapBackend::Metal => BackendKind::Metal,
         MapBackend::CpuTask => BackendKind::Cpu,
-        _ => BackendKind::Gpu,
+        MapBackend::Gpu => BackendKind::Gpu,
+        MapBackend::Cpu | MapBackend::Auto => unreachable!(),
     };
+    gpu_passes_kind(m, opts, kind, ctx)
+}
+
+fn gpu_passes_kind(
+    m: &mut Mapper,
+    opts: MapOptions,
+    kind: rusteda_compute::BackendKind,
+    ctx: Ctx<'_>,
+) -> Result<GpuPasses, JobError<String>> {
     let (out, name, steps) = super::compute::cut_passes(m, opts, kind, ctx)
         .map_err(|e| JobError::Failed(format!("GPU mapping: {e}")))?;
     let (mapped, limit) = out.ok_or(JobError::Cancelled)?;

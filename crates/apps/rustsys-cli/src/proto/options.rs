@@ -48,7 +48,7 @@ option_defs! {
     OUTPUT_LOAD = ("--output-load", "Capacitance added to each output port bit in pF");
     TIMING_MARGIN = ("--timing-margin", "Additional setup margin deducted from the target period, in ns");
     BUFFER_FANOUT = ("--buffer-fanout", "Target sinks per buffer branch, from 2 to 128; area and timing budgets may limit insertion");
-    BACKEND = ("--backend", "Where the parallel phases run: cpu, gpu (the first usable GPU runtime) or cuda");
+    BACKEND = ("--backend", "Where the parallel phases run: cpu, gpu, auto, metal or cuda");
     OUT = ("--out", "Output netlist (default with a run directory: netlist.v in it)");
     REPORT = ("--report", "JSON report (default with a run directory: report.json in it)");
     NETLIST = ("--netlist", "Structural Verilog netlist (repeatable)");

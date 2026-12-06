@@ -12,6 +12,7 @@ pub use crate::estimate::{NetlistEstimate, netlist_estimate};
 pub use crate::lint;
 pub use crate::map::MapBackend;
 pub use crate::map::library::CellLib;
+pub use crate::sram_infer;
 pub use crate::{
     Effort, Goal, InitialValues, REPORT_FORMAT, Report, SourceFormat, Sources, SynthError,
     SynthOptions, SynthOutput, optimization_steps, synthesize_with,

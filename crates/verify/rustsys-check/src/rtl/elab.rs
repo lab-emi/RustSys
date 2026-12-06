@@ -245,15 +245,23 @@ impl<'a> Builder<'a> {
         }
         if opts.state_aliases {
             // Bounded: at most 4M signal bits are recorded.
-            let q_index: HashMap<u32, usize> =
-                self.states.iter().enumerate().map(|(i, st)| (st.q, i)).collect();
+            let q_index: HashMap<u32, usize> = self
+                .states
+                .iter()
+                .enumerate()
+                .map(|(i, st)| (st.q, i))
+                .collect();
             'sigs: for (s, sig) in self.sigs.iter().enumerate() {
                 // The declared index of a one-dimensional vector's bit, least significant first.
                 let declared = |i: usize| match &sig.ty.packed {
                     super::ty::Packed::Arr { elem, left, right }
                         if !sig.ty.is_array() && elem.width() == 1 =>
                     {
-                        let d = if left >= right { right + i as i64 } else { right - i as i64 };
+                        let d = if left >= right {
+                            right + i as i64
+                        } else {
+                            right - i as i64
+                        };
                         (d != i as i64).then(|| format!("{}[{d}]", sig.name))
                     }
                     _ => None,

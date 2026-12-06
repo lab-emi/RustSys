@@ -173,6 +173,7 @@ pub const CODES: &[(&str, &str, &str)] = &[
         "netlist estimate incomplete",
         "the logic depth and delay estimate leave out cells outside the classified library or on combinational cycles",
     ),
+    ("S0539", "automatic device selection", ""),
     (
         "S0532",
         "cell area target unmet",

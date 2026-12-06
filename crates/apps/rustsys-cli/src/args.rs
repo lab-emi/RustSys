@@ -42,6 +42,9 @@ pub struct Cli {
     /// Worker threads of the parallel phases (0: one per available CPU).
     #[arg(long, global = true, default_value_t = 0)]
     pub threads: usize,
+    /// Compute accelerator policy (cpu, gpu, auto, metal, cuda; default: cpu or $RUSTEDA_DEVICE).
+    #[arg(long = "device", global = true, value_enum)]
+    pub device: Option<DeviceArg>,
     /// Standard error keeps only errors and warnings.
     #[arg(short, long, global = true, conflicts_with = "verbose")]
     pub quiet: bool,
@@ -78,9 +81,55 @@ pub enum ColorArg {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ProgressArg {
     Auto,
+    Always,
+    Never,
     Live,
     Log,
     Off,
+}
+
+/// Compute accelerator selection (`--device cpu|gpu|auto|metal|cuda`, default `cpu`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Default)]
+pub enum DeviceArg {
+    #[default]
+    Cpu,
+    Gpu,
+    Auto,
+    Metal,
+    Cuda,
+}
+
+impl DeviceArg {
+    /// Resolves an optional CLI `--device` flag against `RUSTEDA_DEVICE` (default: `cpu`).
+    pub fn resolve(cli: Option<Self>) -> Self {
+        if let Some(d) = cli {
+            return d;
+        }
+        match std::env::var("RUSTEDA_DEVICE")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("gpu") => Self::Gpu,
+            Some("auto") => Self::Auto,
+            Some("metal" | "mps") => Self::Metal,
+            Some("cuda" | "cuda-native") => Self::Cuda,
+            _ => Self::Cpu,
+        }
+    }
+
+    /// Maps the accelerator choice to a synthesis job backend.
+    pub const fn backend(self) -> Backend {
+        match self {
+            Self::Cpu => Backend::Cpu,
+            Self::Gpu => Backend::Gpu,
+            Self::Auto => Backend::Auto,
+            Self::Metal => Backend::Metal,
+            Self::Cuda => Backend::Cuda,
+        }
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -88,14 +137,20 @@ pub enum ProgressArg {
 pub enum Cmd {
     /// Synthesize SystemVerilog RTL into a standard-cell netlist.
     #[command(
-        after_help = "Example:\n  rustsys synth --lib cells.lib --out top_mapped.v --report top.json top.sv"
+        after_help = "Examples:\n  rustsys synth --lib cells.lib --out top_mapped.v --report top.json top.sv\n  rustsys --device auto synth --lib cells.lib --out top_mapped.v pkg.sv top.sv"
     )]
     Synth(SynthArgs),
     /// The independent synthesis checker.
     Check(CheckArgs),
     /// Check synthesizable RTL for timing, width, and connectivity defects.
+    #[command(
+        after_help = "Examples:\n  rustsys lint top.sv\n  rustsys lint --top top --strict pkg.sv top.sv"
+    )]
     Lint(LintArgs),
     /// Prove equivalence between RTL or a reference netlist and a mapped netlist.
+    #[command(
+        after_help = "Examples:\n  rustsys lec --gold top.sv --gate top_mapped.v --lib cells.lib\n  rustsys lec --gold pkg.sv --gold top.sv -I rtl/include -D SYNTHESIS --gate top_mapped.v --lib cells.lib --top top"
+    )]
     Lec(LecArgs),
     /// Show sections of a run or report.
     #[command(
@@ -133,13 +188,23 @@ pub struct LintArgs {
 
 #[derive(Args, Debug)]
 pub struct LecArgs {
-    #[arg(long, value_name = "FILE")]
-    pub gold: PathBuf,
-    #[arg(long, value_name = "FILE")]
+    /// Reference RTL or structural netlist file(s) (repeatable, or pass multiple files).
+    #[arg(long, required = true, num_args = 1.., action = clap::ArgAction::Append, value_name = "FILE", value_hint = clap::ValueHint::FilePath)]
+    pub gold: Vec<PathBuf>,
+    /// Implemented gate-level netlist file.
+    #[arg(long, value_name = "FILE", value_hint = clap::ValueHint::FilePath)]
     pub gate: PathBuf,
-    #[arg(long = "lib", value_name = "FILE")]
+    /// Liberty standard-cell library file (repeatable).
+    #[arg(long = "lib", action = clap::ArgAction::Append, value_name = "FILE", value_hint = clap::ValueHint::FilePath)]
     pub libs: Vec<PathBuf>,
-    #[arg(long = "blackbox", value_name = "CELL")]
+    /// Preprocessor include directory for `--gold` (repeatable).
+    #[arg(short = 'I', long = "include", action = clap::ArgAction::Append, value_name = "DIR", value_hint = clap::ValueHint::DirPath)]
+    pub include: Vec<PathBuf>,
+    /// Preprocessor macro definition `NAME` or `NAME=VALUE` for `--gold` (repeatable).
+    #[arg(short = 'D', long = "define", action = clap::ArgAction::Append, value_name = "NAME[=VALUE]")]
+    pub define: Vec<String>,
+    /// Treat a module or cell as an opaque blackbox interface (repeatable).
+    #[arg(long = "blackbox", action = clap::ArgAction::Append, value_name = "CELL")]
     pub blackboxes: Vec<String>,
     #[arg(long)]
     pub top: Option<String>,
@@ -207,14 +272,17 @@ impl ValueEnum for BackendArg {
         &[
             BackendArg(Backend::Cpu),
             BackendArg(Backend::Gpu),
+            BackendArg(Backend::Auto),
+            BackendArg(Backend::Metal),
             BackendArg(Backend::Cuda),
         ]
     }
 
     fn to_possible_value(&self) -> Option<PossibleValue> {
         let compiled = match self.0 {
-            Backend::Cpu => true,
+            Backend::Cpu | Backend::Auto => true,
             Backend::Gpu => crate::runtimes().len() > 1,
+            Backend::Metal => cfg!(all(feature = "metal", target_os = "macos")),
             Backend::Cuda => cfg!(feature = "cuda"),
             Backend::Wgpu => return None,
         };
@@ -339,7 +407,7 @@ pub struct SynthArgs {
     #[arg(long)]
     pub infer_sram: bool,
     /// Minimum number of storage bits for SRAM inference.
-    #[arg(long, value_name = "N", default_value_t = rustsys::sram_infer::DEFAULT_MIN_BITS)]
+    #[arg(long, value_name = "N", default_value_t = rustsys::view::sram_infer::DEFAULT_MIN_BITS)]
     pub sram_min_bits: u64,
     /// Write the SRAM manifest and behavioral models alongside it.
     #[arg(long, value_name = "PATH", requires = "infer_sram", value_hint = clap::ValueHint::FilePath)]
@@ -364,8 +432,8 @@ pub struct SynthArgs {
     pub timing_margin: f64,
     #[arg(long, requires = "timing_period", default_value_t = 8, value_parser = clap::value_parser!(u32).range(2..=128), help = o::BUFFER_FANOUT.help)]
     pub buffer_fanout: u32,
-    #[arg(long, value_enum, default_value = "cpu", help = o::BACKEND.help)]
-    pub backend: BackendArg,
+    #[arg(long, value_enum, help = o::BACKEND.help)]
+    pub backend: Option<BackendArg>,
     #[arg(long, help = o::OUT.help, value_hint = clap::ValueHint::FilePath)]
     pub out: Option<PathBuf>,
     #[arg(long, help = o::REPORT.help, value_hint = clap::ValueHint::FilePath)]
@@ -388,7 +456,31 @@ pub enum GoalArg {
 }
 
 impl SynthArgs {
+    /// Resolves explicit `--backend` against global `--device` (and `$RUSTEDA_DEVICE`, default
+    /// `cpu`), rejecting conflicting explicit flags.
+    pub fn resolve_backend(&self, device: Option<DeviceArg>) -> Result<Backend, String> {
+        match (self.backend.map(|b| b.0), device) {
+            (Some(b), Some(d)) => {
+                let db = d.backend();
+                if b != db {
+                    return Err(format!(
+                        "conflicting backend options: --backend {} and --device {}",
+                        b.name(),
+                        db.name()
+                    ));
+                }
+                Ok(b)
+            }
+            (Some(b), None) => Ok(b),
+            (None, dev) => Ok(DeviceArg::resolve(dev).backend()),
+        }
+    }
+
     pub fn job(&self) -> Job {
+        self.job_with_backend(self.backend.map_or(Backend::Cpu, |b| b.0))
+    }
+
+    pub fn job_with_backend(&self, backend: Backend) -> Job {
         Job::Synth(SynthJob {
             fe: self.fe.job(),
             dont_use: self.dont_use.clone(),
@@ -422,7 +514,7 @@ impl SynthArgs {
                     parallel_timing: Default::default(),
                     incremental: None,
                 }),
-            backend: self.backend.0,
+            backend,
             out: self.out.clone(),
             report: self.report.clone(),
         })

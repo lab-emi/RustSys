@@ -14,8 +14,8 @@ use rusteda_workspace::{
     DiagCode, Diagnostic, Envelope, Error, Invocation, JsonObject, Rev, Severity, Workspace,
     netlist,
 };
-use rustsys::sram_infer::PinDirection;
 use rustsys::view as synth_engine;
+use rustsys::view::sram_infer::PinDirection;
 use rustsys_check::{CheckOptions, Input, Verdict};
 
 use crate::Globals;
@@ -183,10 +183,11 @@ fn stage_ws_synth(
         load_libraries_from_rev(ws, txn.base())?;
     let after_reset = parse_after_reset(&args.fe.after_reset)?;
 
-    let Some(backend) = args.backend.0.map_backend() else {
+    let resolved_backend = args.resolve_backend(g.device).map_err(Error::usage)?;
+    let Some(backend) = resolved_backend.map_backend() else {
         return Err(Error::BackendUnavailable(format!(
             "the {} runtime is not available in this build",
-            args.backend.0.name()
+            resolved_backend.name()
         )));
     };
 

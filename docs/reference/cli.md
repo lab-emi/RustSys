@@ -6,7 +6,9 @@ Use `rustsys --help`, `rustsys <command> --help`, and `rusteda <command> --help`
 
 | Command | Purpose |
 |---|---|
-| `rustsys synth` | Read a design, optimize it, map standard cells, and emit a netlist/report. |
+| `rustsys synth` | Read a design, optimize it, map standard cells, optionally infer SRAM macros (`--infer-sram`), and emit a netlist/report. |
+| `rustsys lint` | Check synthesizable SV-2017/Verilog RTL for width, latch, and connectivity defects. |
+| `rustsys lec` | Prove SAT/IC3 formal equivalence between multi-file golden RTL (`--gold`, `-I`, `-D`) and a mapped/routed gate netlist. |
 | `rustsys check synth` | Compare RTL or another supported source with a structural implementation. |
 | `rustsys show [RUN]` | Query a recorded run or report file; default to the latest run under the runs root. |
 | `rustsys -w DIR report` | Query `synth.json` or `check.json` in a workspace revision. |
@@ -19,15 +21,16 @@ Use `rustsys --help`, `rustsys <command> --help`, and `rusteda <command> --help`
 
 | Option | Meaning |
 |---|---|
-| `--threads N` | Worker count for parallel phases; 0 uses the available CPU count. |
+| `--device auto\|cpu\|gpu\|metal\|cuda` | Compute accelerator policy (default: `auto`, honoring `$RUSTEDA_DEVICE`; falls back to CPU under `auto` if no GPU is available). |
+| `--threads N` | Worker count for parallel phases; `0` (default) uses all available logical CPUs. |
 | `--color auto\|always\|never` | Control diagnostic colors; `NO_COLOR` is honored. |
-| `--progress auto\|live\|log\|off` | Control RustSys progress on stderr. |
-| `--quiet`, `--verbose` | Reduce notes or add detail. |
+| `--progress auto\|always\|never\|live\|log\|off` | Control RustSys progress reporting on stderr. |
+| `--quiet`, `--verbose` | Reduce notes or add per-phase/device detail. |
 | `--runs-root DIR` | Resolve `--record` and `@` run references; also configurable with `RUSTSYS_RUNS_ROOT`. |
 | `-w DIR`, `--workspace DIR` | Select workspace mode for revision-aware commands. |
-| `--format text\|json` | Workspace output; JSON is one `rusteda.v1` envelope. |
+| `--format text\|json` | Output format; JSON is one `rusteda.v1` envelope. |
 
-`rusteda` has its own progress values (`auto`, `always`, `never`). Inspect its help rather than forwarding RustSys-specific presentation flags blindly.
+Both `rustsys` and `rusteda` accept the unified progress values (`auto`, `always`, `never`, `live`, `log`, `off`) and global `--device` / `--threads` / `--format` flags.
 
 ## Synthesis and source configuration
 
@@ -42,7 +45,7 @@ Use `rustsys --help`, `rustsys <command> --help`, and `rusteda <command> --help`
 | `--effort low\|medium\|high` | Search effort; default `medium`. |
 | `--delay-relax R` | Allowed relative delay growth during area recovery; default 0.1. |
 | `--aligned-selects` | Decode dynamic reads and writes whose windows cannot overlap. SystemVerilog only, off by default. |
-| `--backend cpu\|gpu\|cuda` | Mapping backend; default `cpu`. |
+| `--backend auto\|cpu\|gpu\|metal\|cuda` | Mapping backend override (inherits global `--device`, default `auto`). |
 | `--out FILE`, `--report FILE` | Netlist and JSON report paths. |
 | `--timing-period NS` | Enable load-aware ideal-clock refinement. |
 | `--area-limit AREA`, `--electrical-corner FILE` | Optional area target and additional same-cell electrical corners. |

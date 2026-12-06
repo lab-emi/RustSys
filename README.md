@@ -48,9 +48,10 @@ All measurements come from receipt-backed black-box comparisons against **Yosys 
 
 ## Core Capabilities
 
-- **Daemonless revisioned workspaces**: Uses `RustEDA-Common` (`--workspace`, `workspace.lock`, `--base-rev` optimistic concurrency, `rusteda.v1` JSON) or zero-overhead direct CLI mode (`rustsys synth`, `rustsys lint`, `rustsys lec`).
+- **Daemonless revisioned workspaces & unified CLI**: Uses `RustEDA-Common` (`--workspace`, `workspace.lock`, `--base-rev` optimistic concurrency, `rusteda.v1` JSON) or zero-overhead direct CLI mode (`rustsys synth`, `rustsys lint`, `rustsys lec`) with unified global `--device <auto|cpu|gpu|metal|cuda>` (default `auto`, honoring `$RUSTEDA_DEVICE`, with guaranteed CPU fallback when neither Metal nor CUDA is available), `--threads 0` (all logical cores), `--format <text|json>`, and multi-file `lec --gold` + `-I`/`-D` support.
+- **Bit-Exact CPU, Apple Metal & CUDA Priority-Cut Mapping**: Supports pure-Rust Rayon CPU, Apple Silicon Metal (`--device metal`), and NVIDIA CUDA (`--device cuda`) priority-cut mapping passes producing **bit-identical mapped netlists** across CPU, Metal, CUDA, and `--device auto` (1.64× Metal speedup vs 1T on `K=32`; `--device auto` keeps narrow-level designs on multi-core CPU to avoid GPU overhead).
 - **Bounded AIG optimization & tri-PDK Liberty mapping**: Explicit `max_cuts`, `max_expansions`, and memory budgets prevent blowups on reconvergent datapaths across `sky130_fd_sc_hd`, `gf180mcu_fd_sc_mcu7t5v0`/`9t5v0`, `ihp-sg13g2`, and `ez130_8t`.
-- **Standalone & in-flow formal LEC**: Native SAT/IC3 equivalence (`rustsys lec`) plus bit-exact AIGER miter export for independent ABC CEC/DSEC corroboration; exhausted budgets always report coded `LEC003` (`unverified`), never a pass.
+- **Standalone & in-flow formal LEC**: Native SAT/IC3 equivalence (`rustsys lec`) accepting repeatable `--gold` files, `-I` include directories, and `-D` defines, plus bit-exact AIGER miter export for independent ABC CEC/DSEC corroboration; exhausted budgets always report coded `LEC003` (`unverified`), never a pass.
 
 ## Quick Start
 
@@ -59,16 +60,16 @@ All measurements come from receipt-backed black-box comparisons against **Yosys 
 cargo build --release -p rustsys-cli
 
 # Lint raw SystemVerilog-2017 directly (zero Verilator)
-target/release/rustsys lint --json --top chip -- rtl/*.sv
+target/release/rustsys lint --format json --top chip -- rtl/*.sv
 
-# Synthesize SV-2017 with automatic SRAM inference & macro-aware timing goal
+# Synthesize SV-2017 with automatic SRAM inference, macro-aware timing & --device auto (default)
 target/release/rustsys synth --top chip --lib cells.lib \
   --goal delay --infer-sram --sram-manifest sram/manifest.json \
   --out mapped.v --report synth.json -- rtl/*.sv
 
-# Prove formal equivalence between golden RTL and mapped/routed gate netlist
-target/release/rustsys lec --json --top chip --lib cells.lib \
-  --gold rtl/chip.sv --gate mapped.v
+# Prove formal equivalence across multi-file golden RTL and mapped/routed gate netlist
+target/release/rustsys lec --format json --top chip --lib cells.lib \
+  -I rtl/include --gold rtl/pkg.sv --gold rtl/chip.sv --gate mapped.v
 ```
 
 See [Quickstart](docs/guide/quickstart.md), [Synthesis Guide](docs/guide/synthesis.md), [Equivalence Checking](docs/guide/checking.md), and [CLI Reference](docs/reference/cli.md).

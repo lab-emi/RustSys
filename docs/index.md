@@ -24,6 +24,7 @@ Clean-room, pure-Rust **SystemVerilog-2017 synthesis**, **RTL linting (`rustsys 
 | **Macro-aware `--goal delay` + `opt-timing`** (IHP 8.5 ns) | **WNS `+0.89 ns` (`131.5 MHz`)** | Baseline `-1.11 ns` | **0 DRVs, ABC `&cec` proven** |
 | **SV-2017 zero-`sv2v` / `rustsys lint` / `rustsys lec`** | **12/12 SV · 33/33 lint · 24/24 LEC** | `sv2v` / `Verilator` / `ABC 1.01` | **44/44 LEC mutants caught** |
 | **Auto SRAM inference (`--infer-sram`)** | **10 / 10 PDK cases** | `iverilog` (`0/3,200` mismatches) | **10×–1,822× fewer stdcells** |
+| **Compute & CLI (`--device auto`)** | **CPU, Apple Metal & CUDA** | Unified suite CLI (`--threads 0`) | **Bit-identical netlists; guaranteed CPU fallback** |
 
 ## Guides & Reference
 

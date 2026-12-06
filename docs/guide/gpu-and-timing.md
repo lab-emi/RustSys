@@ -1,20 +1,30 @@
 # GPU mapping and timing refinement
 
-CPU synthesis is the default. GPU mapping accelerates selected mapping passes, and timing refinement adds a load-aware implementation estimate. Each is an explicit choice; ordinary synthesis needs neither.
+RustSys defaults to `--device auto` (honoring `$RUSTEDA_DEVICE`), which uses the `rusteda-compute` hardware/workload scheduler to pick the fastest available backend and always falls back safely to pure-Rust CPU execution when neither Apple Metal nor NVIDIA CUDA is compiled or available. GPU mapping accelerates selected priority-cut passes, and timing refinement adds a load-aware implementation estimate.
 
 ## Select a mapping backend
 
 ```sh
 rustsys --version
-rustsys synth --backend cuda --lib cells.lib \
+rustsys --device auto synth --lib cells.lib \
+  --out .work/top.v --report .work/top.json top.sv
+rustsys --device metal synth --lib cells.lib \
+  --out .work/top_metal.v --report .work/top_metal.json top.sv
+rustsys --device cuda synth --lib cells.lib \
   --out .work/top_cuda.v --report .work/top_cuda.json top.sv
 ```
 
-`--backend cpu` uses the pure-Rust implementation. `cuda` requests native CUDA kernels on NVIDIA GPUs. `gpu` selects the first usable GPU runtime in the build after device preparation and a self-test. The current runtime is CUDA; Metal is planned.
+Global `--device <auto|cpu|gpu|metal|cuda>` (and the subcommand `--backend` flag) selects the mapping backend:
 
-The CUDA runtime needs a compatible driver and CUDA toolkit at runtime. Set `CUDA_PATH` to the toolkit root, and make its libraries, including NVRTC, visible to the dynamic loader. A missing or failing requested runtime is an error (`S0530`), rather than an implicit change of backend.
+- `auto` (default): evaluates graph width, level count, and host CPU/GPU telemetry via `rusteda-compute`; keeps small or narrow-level designs on multi-core CPU (`rayon`) and dispatches wide cut-mapping passes to Apple Metal or NVIDIA CUDA when profitable, always falling back cleanly to CPU if no GPU is available.
+- `cpu`: pure-Rust `rayon` implementation, always available.
+- `metal`: native Apple Silicon Metal priority-cut kernels via zero-dependency macOS Objective-C FFI (built with `--features metal`).
+- `cuda`: native CUDA C priority-cut kernels on NVIDIA GPUs (built with `--features cuda`), requiring a compatible NVIDIA driver and NVRTC (`CUDA_PATH`) at runtime.
+- `gpu`: selects the first usable compiled GPU runtime (`metal` on macOS, `cuda` on NVIDIA hosts) after device preparation and a self-test.
 
-The delay and area-flow cut passes can run on the GPU; exact area recovery remains on the CPU. The supported backends produce byte-identical mapped netlists for the same inputs and options. `map_backend` records the runtime that actually ran, and `map_phase_s` records mapping phase timings. This does not promise a speedup on every design: include device preparation, lowering, transfer and synchronization in end-to-end measurements.
+Under explicit `--device gpu|metal|cuda`, a missing or failing runtime fails cleanly with `S0530` rather than silently switching backends; under `--device auto`, any unavailable or failing GPU runtime falls back to CPU with a diagnostic note (`S0539`).
+
+The delay and area-flow cut passes can run on the GPU; exact area recovery remains on the CPU. All supported backends (`cpu`, `metal`, `cuda`, `auto`) produce **byte-identical mapped netlists** for the same inputs and options. `map_backend` records the runtime that actually ran, and `map_phase_s` records mapping phase timings. On Apple M6 (`K=32`), Metal priority-cut mapping achieves `1.64×` over 1T CPU while 12T CPU remains faster on narrow levels — which `--device auto` captures automatically. Always include device preparation, lowering, transfer, and synchronization in end-to-end measurements.
 
 ## Add load-aware refinement
 

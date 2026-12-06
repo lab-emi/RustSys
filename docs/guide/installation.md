@@ -4,11 +4,10 @@ RustSys 0.1.0 is unreleased and is not published on crates.io. Install from this
 
 ## Build from source
 
-Use RustEDA's pinned recursive checkout, or clone the integration branch directly
-(the standalone `main` branch can lag this documentation):
+Use RustEDA's pinned recursive checkout, or clone the repository directly:
 
 ```sh
-git clone --branch codex/unified-brand https://github.com/lab-emi/RustSys.git
+git clone https://github.com/lab-emi/RustSys.git
 cd RustSys
 ```
 
@@ -20,7 +19,7 @@ rustsys --version
 rustsys synth --help
 ```
 
-The default build includes the CUDA runtime, but ordinary `--backend cpu` synthesis does not require a GPU. For a CPU-only build:
+`rustsys` defaults to `--device auto` (honoring `$RUSTEDA_DEVICE`) and always falls back safely to pure-Rust CPU execution when neither Metal nor CUDA is compiled or available. For a strictly CPU-only build without GPU features:
 
 ```sh
 cargo install --locked --path crates/apps/rustsys-cli --no-default-features
@@ -43,7 +42,7 @@ The [quickstart](quickstart.md) uses a small synthetic library included in the r
 
 ## Platforms and resources
 
-Linux is exercised in CI. Builds on other platforms have not received the same validation. Native CUDA mapping is available; a Metal runtime is planned. See [GPU and timing workflows](gpu-and-timing.md) before selecting a non-default backend.
+Linux (`x86_64`/`aarch64`) and macOS Apple Silicon (`arm64`) are supported. Native CUDA and Apple Silicon Metal priority-cut mapping backends are both available; `--device auto` automatically selects CPU when a GPU is absent or not profitable for the design. See [GPU and timing workflows](gpu-and-timing.md) before selecting an explicit GPU backend.
 
 Start with `--threads 1` when measuring or integrating a new design. The default is one worker per available CPU. Large designs also need explicit process memory and wall-clock limits; see [resource guidance](troubleshooting.md#resource-limits).
 

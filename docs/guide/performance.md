@@ -5,10 +5,8 @@ Performance comparisons need the same design, technology library, resource alloc
 Captured tool messages are part of those timed jobs. The raw invocations retain each tool's logging options, thread environment and CPU affinity alongside wall time, CPU seconds and memory receipts.
 
 This page describes that harness and the parallel design of the synthesis engine. It
-publishes no measured results; the primary RTL-to-GDS benchmark is the RustEDA
-whole-flow Ibex result and its module head-to-heads, and the separate
-[PULPissimo synthesis benchmark](benchmarks.md)
-covers the PULPissimo Ibex core, both described on the benchmark page.
+publishes no measured results; the published same-host Apple M6 synthesis benchmarks
+and GPU participation audit live on the [benchmark page](benchmarks.md).
 
 ## Elaboration tracing
 

@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Clean-room, pure-Rust SystemVerilog-2017 synthesis, RTL linting, automatic SRAM inference, and SAT/IC3 formal equivalence checking (LEC).</strong><br>
-  33.8×–47.4× faster than Yosys + ABC · 6.6× less RAM · Zero <code>sv2v</code> · Zero Verilator · Pure-Rust LEC · Three open PDKs<br><br>
+  33.8–47.4× faster on Ibex · 5.46× faster &amp; −0.9% smaller on AES vs Yosys 0.71+ABC · 6.6× less RAM · Zero <code>sv2v</code> · Pure-Rust LEC<br><br>
   <a href="https://lab-emi.github.io/RustEDA/modules/rustsys/">Documentation</a> ·
   <a href="https://github.com/lab-emi/RustEDA">RustEDA Suite</a> ·
   <a href="https://lab-emi.github.io/RustEDA/benchmarks/">Benchmarks</a> ·
@@ -21,7 +21,7 @@
 
 Legacy open-source ASIC front-ends chain four separate tools — **sv2v** (SystemVerilog lowering), **Verilator** (RTL linting), **Yosys + ABC** (synthesis & mapping), and external **ABC / Eqy** scripts (equivalence checking) — taking minutes and hundreds of megabytes of RAM on medium RISC-V cores. **RustSys** replaces the entire front-end in a single clean-room Rust binary across **IHP SG13G2**, **SKY130A**, and **GF180MCU D**:
 
-- **33.8×–47.4× Faster Synthesis & 6.6× Less RAM**: Synthesizes Ibex + 2 hard SRAMs in **3.07 s** (**2.19 s** direct) and **113.5 MiB RSS** vs **103.91 s / 747.7 MiB** in Yosys + ABC, with **−1.8% smaller area** and **4 fewer logic levels** (`36` vs `40`).
+- **33.8×–47.4× Faster Synthesis on Ibex & Up to 5.46× Faster / Smaller Area on Same-Lib Multi-Design Benchmarks**: Synthesizes Ibex + 2 hard SRAMs in **3.07 s** (**2.19 s** direct) and **113.5 MiB RSS** vs **103.91 s / 747.7 MiB** in Yosys + ABC (`−1.8%` smaller area, `−4` logic levels). In the 2026-12-07 same-host Apple M6 comparison against live **Yosys 0.71 + ABC** on identical standard-cell libraries (`sg13g2_stdcell` / `sky130_fd_sc_hd`), `RustSys` synthesizes `ihp_aes_core` in **`1.03 s`** (`263,400 µm²`) vs `5.60 s` (`265,746 µm²`) — **`5.46×` faster and `−0.9%` smaller** — and `ihp_picorv32_top` in **`0.47 s`** vs `1.99 s` (**`4.23×` faster**).
 - **Native SystemVerilog-2017 (Zero `sv2v`)**: Directly elaborates packages, `typedef struct packed`, `interface`/`modport`, interface & instance arrays, `generate for`, `defparam`, `inout`, and `case` pragmas — matching `sv2v + Yosys + ABC` on **12 / 12** SV-2017 feature suites and proving bare Ibex directly from SV in **6.6–7.4 s** across all three PDKs.
 - **Macro-Aware Timing-Driven Synthesis (`--goal delay` + `opt-timing`)**: Supports opaque hard SRAM macro buses during timing-driven AIG optimization (IHP `8.5 ns`: WNS `-1.11 → +0.89 ns`, `104.1 → 131.5 MHz`; GF180 `65 ns`: `+2.02 → +3.56 ns`, `0` DRVs, ABC `&cec` proven).
 - **Built-In RTL Linter (`rustsys lint`) & Pure-Rust Formal LEC (`rustsys lec`)**: Catches **33 / 33** lint mutants in **4.88 ms** (`0` false positives, 8 Verilator-corroborated classes) and proves **24 / 24** 3-PDK equivalence checks matching ABC across **321 renamed** and **46 inverted** DFFs while catching **44 / 44** hostile mutants with concrete counterexamples.
@@ -36,6 +36,8 @@ All measurements come from receipt-backed black-box comparisons against **Yosys 
 | Benchmark / Verification Gate | RustSys | Reference (`Yosys + ABC` / `Verilator`) | Delta / Verdict |
 | --- | ---: | ---: | --- |
 | **Ibex + 2 SRAMs synthesis** (IHP SG13G2, 3-run median) | **3.07 s** (`2.19 s` direct) | `103.91 s` (Yosys + ABC) | **33.8× faster** (`47.4×` direct) |
+| **Same-lib `ihp_aes_core` / `ihp_picorv32_top`** (M6, live Yosys 0.71) | **1.03 s** (`263.4k µm²`) / **0.47 s** (`212.2k µm²`) | `5.60 s` (`265.7k µm²`) / `1.99 s` (`208.8k µm²`) | **5.46× faster & −0.9% area** / **4.23× faster** |
+| **Same-lib `sha256_core`** (IHP / SKY130, M6, live Yosys 0.71) | **0.47 s** / **0.58 s** | `0.68 s` / `0.75 s` | **1.44× / 1.30× faster**, native `lec` PROVEN |
 | **Peak memory** (same Ibex synthesis) | **113.5 MiB** | `747.7 MiB` | **6.6× less RAM** |
 | **Post-synth QoR** (Ibex stdcell area / logic depth) | **145,227 µm² / 36** | `147,867 µm² / 40` | **−1.8% area, −4 levels** |
 | **Macro-aware `--goal delay` + `opt-timing`** (IHP 8.5 ns) | **WNS `+0.89 ns` (`131.5 MHz`)** | Baseline `-1.11 ns` (`104.1 MHz`) | **0 DRVs, ABC `&cec` proven** |

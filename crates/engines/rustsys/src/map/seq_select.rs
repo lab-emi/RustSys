@@ -222,12 +222,25 @@ pub(super) fn select(
         return Err("sequential selection storage/work budget reached (SYNTH-REQ-0520)".into());
     }
     let mux = 0xD8u64;
-    let mux_area = lib
+    // An enable mux (en ? new : q) with shared/inverted select can be implemented
+    // either by a dedicated MUX2 cell or by a single AOI22 / OAI21 gate when the
+    // select inversion is shared across a register bank. Credit the cheaper of the
+    // two so oversized scan-mux flops (sdfrbp*) do not beat dfrbpq + aoi22.
+    let mux2_area = lib
         .matches(3, mux)
         .iter()
         .map(|m| lib.comb[m.cell as usize].area)
-        .min_by(f64::total_cmp)
-        .unwrap_or_else(|| {
+        .min_by(f64::total_cmp);
+    // 4-input AOI22: !(a&b | c&d) = 0x0777; 4-input OAI22: !((a|b)&(c|d)) = 0x111F.
+    let aoi22_area = [0x0777u64, 0x111Fu64]
+        .into_iter()
+        .flat_map(|tt| lib.matches(4, tt).iter())
+        .map(|m| lib.comb[m.cell as usize].area)
+        .min_by(f64::total_cmp);
+    let mux_area = match (mux2_area, aoi22_area) {
+        (Some(a), Some(b)) => a.min(b),
+        (Some(a), None) | (None, Some(a)) => a,
+        (None, None) => {
             3.0 * lib
                 .comb
                 .iter()
@@ -235,7 +248,8 @@ pub(super) fn select(
                 .map(|c| c.area)
                 .min_by(f64::total_cmp)
                 .unwrap_or(0.0)
-        });
+        }
+    };
     let mut out = Vec::with_capacity(d.states.len());
     for batch in d.states.chunks(8192) {
         let selected: Vec<_> = if rayon::current_num_threads() == 1 || batch.len() < 64 {

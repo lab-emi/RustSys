@@ -526,7 +526,8 @@ fn run(
         // Parallel-prefix carries and grouped comparisons, except in the ripple alternative.
         // Without a timing period, each addition chooses its own carry blocks from its operand
         // arrival levels (SYNTH-REQ-0405), so that only additions on deep paths pay for them.
-        parallel_carry: carry != Carry::Ripple,
+        parallel_carry: carry != Carry::Ripple
+            && !(opts.goal == Goal::Area && opts.electrical.is_none()),
         carry_cost_weight: carry
             .area_weight()
             .or((opts.electrical.is_none() && carry == Carry::Prefix)
@@ -1090,13 +1091,22 @@ fn run(
                     .map(|a| emit::state_name_ref(&design, &a.name)),
             );
         }
-        let mut quality =
-            electrical::default_quality::run(&mut netlist, libs, &lib, &aliases, None, limits, ctx)
-                .map_err(|e| match e {
-                    JobError::Cancelled => JobError::Cancelled,
-                    JobError::Failed(m) => fail(ctx, vec![format!("error[S0536]: {m}")], false),
-                })?;
-        if design.aig.num_nodes() <= limits.max_remap_nodes.min(65_536)
+        let mut quality = electrical::default_quality::run_with_goal(
+            &mut netlist,
+            libs,
+            &lib,
+            &aliases,
+            None,
+            limits,
+            opts.goal,
+            ctx,
+        )
+        .map_err(|e| match e {
+            JobError::Cancelled => JobError::Cancelled,
+            JobError::Failed(m) => fail(ctx, vec![format!("error[S0536]: {m}")], false),
+        })?;
+        if opts.goal != Goal::Area
+            && design.aig.num_nodes() <= limits.max_remap_nodes.min(65_536)
             && opts.effort != Effort::Low
             && quality
                 .estimated_path_before_ns

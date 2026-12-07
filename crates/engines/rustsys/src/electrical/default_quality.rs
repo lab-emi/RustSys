@@ -67,6 +67,29 @@ pub fn run(
     limits: Limits,
     ctx: Ctx<'_>,
 ) -> Result<QualityReport, JobError<String>> {
+    run_with_goal(
+        netlist,
+        libs,
+        eligible,
+        aliases,
+        area_ceiling,
+        limits,
+        crate::Goal::Delay,
+        ctx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_with_goal(
+    netlist: &mut NlModule,
+    libs: &[Library],
+    eligible: &CellLib,
+    aliases: &[NlRef],
+    area_ceiling: Option<f64>,
+    limits: Limits,
+    goal: crate::Goal,
+    ctx: Ctx<'_>,
+) -> Result<QualityReport, JobError<String>> {
     let mut report = QualityReport {
         status: "budget_reached".into(),
         limits,
@@ -141,20 +164,35 @@ pub fn run(
     }
     report.estimated_path_before_ns = Some(delay);
     report.estimated_path_after_ns = Some(delay);
-    // Set an internal search target from the actual baseline load; it is not a user constraint.
-    opts.period_ns = (delay * 0.25).max(0.001);
     drop(initial);
     let mut changes = Report {
         area_before: area,
         ..Report::default()
     };
-    changes.state_inverters_absorbed = state_phase::fold(&mut net, &model);
-    (changes.gates_collapsed, changes.two_cell_rewrites) = collapse::run(&mut net, &model, ctx)?;
-    changes.inverters_absorbed = polarity::fold(&mut net, &model);
-    changes.area_after_compaction = net.area(&model);
-    repair::run_modes(&mut net, &model, &opts, &mut changes, ctx, &[false])?;
-    resize::run(&mut net, &model, &[], &opts, &mut changes, ctx)?;
-    pins::run(&mut net, &model, &[], &opts, &mut changes, ctx)?;
+    if goal == crate::Goal::Area {
+        // Under area goal, run structural compaction (collapse + polarity + repack) without
+        // upgrading single-output flops to larger dual-output flops or inserting blind
+        // zero-wireload buffers (physical `rustroad resize` handles wire-aware DRV closure).
+        (changes.gates_collapsed, changes.two_cell_rewrites) =
+            collapse::run(&mut net, &model, ctx)?;
+        changes.inverters_absorbed = polarity::fold(&mut net, &model);
+        let _ = super::repack::recover(&mut net, &model, &mut changes, ctx)?;
+        changes.area_after_compaction = net.area(&model);
+        opts.period_ns = delay.max(0.001);
+        opts.area_limit = Some(ceiling.min(changes.area_after_compaction));
+        pins::run(&mut net, &model, &[], &opts, &mut changes, ctx)?;
+    } else {
+        // Set an internal search target from the actual baseline load; it is not a user constraint.
+        opts.period_ns = (delay * 0.25).max(0.001);
+        changes.state_inverters_absorbed = state_phase::fold(&mut net, &model);
+        (changes.gates_collapsed, changes.two_cell_rewrites) =
+            collapse::run(&mut net, &model, ctx)?;
+        changes.inverters_absorbed = polarity::fold(&mut net, &model);
+        changes.area_after_compaction = net.area(&model);
+        repair::run_modes(&mut net, &model, &opts, &mut changes, ctx, &[false])?;
+        resize::run(&mut net, &model, &[], &opts, &mut changes, ctx)?;
+        pins::run(&mut net, &model, &[], &opts, &mut changes, ctx)?;
+    }
     let timing = Timing::new(&net, &model, &opts);
     let after = opts.period_ns - timing.worst_slack;
     changes.area_after = net.area(&model);
@@ -167,7 +205,13 @@ pub fn run(
     changes.estimated_data_rules_met = changes.electrical_rules.capacitance_nets == 0
         && changes.electrical_rules.transition_nets == 0
         && changes.electrical_rules.fanout_nets == 0;
-    if changes.area_limit_met && after.is_finite() && after < delay - 1e-8 {
+    let improved = if goal == crate::Goal::Area {
+        changes.area_limit_met
+            && (changes.area_after < area - 1e-8 || (after.is_finite() && after < delay - 1e-8))
+    } else {
+        changes.area_limit_met && after.is_finite() && after < delay - 1e-8
+    };
+    if improved {
         net.write(netlist, &model);
         report.status = "improved".into();
         report.area_after = Some(changes.area_after);

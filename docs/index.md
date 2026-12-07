@@ -19,6 +19,7 @@ Clean-room, pure-Rust **SystemVerilog-2017 synthesis**, **RTL linting (`rustsys 
 | Benchmark / Gate (receipt-backed) | RustSys | Reference (`Yosys + ABC` / `Verilator`) | Delta |
 | --- | ---: | ---: | --- |
 | **Ibex + 2 SRAMs** (IHP SG13G2 / EZ130, 3-run median) | **3.07 s** (`2.19 s` direct) | `103.91 s` | **33.8× faster** (`47.4×` direct) |
+| **Same-lib `ihp_aes_core` / `ihp_picorv32_top`** (M6, live Yosys 0.71) | **1.03 s** (`263.4k µm²`) / **0.47 s** | `5.60 s` (`265.7k µm²`) / `1.99 s` | **5.46× faster & −0.9% area** / **4.23× faster** |
 | **Peak memory** (same Ibex synthesis) | **113.5 MiB** | `747.7 MiB` | **6.6× less RAM** |
 | **Post-synth QoR** (area / logic depth) | **145,227 µm² / 36** | `147,867 µm² / 40` | **−1.8% area, −4 levels** |
 | **Macro-aware `--goal delay` + `opt-timing`** (IHP 8.5 ns) | **WNS `+0.89 ns` (`131.5 MHz`)** | Baseline `-1.11 ns` | **0 DRVs, ABC `&cec` proven** |

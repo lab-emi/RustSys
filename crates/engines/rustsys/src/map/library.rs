@@ -50,6 +50,10 @@ pub struct CombCell {
     pub delay: Vec<f64>,
     /// `area` in fixed-point mapping units (SYNTH-REQ-0514).
     pub area_q: u32,
+    /// Quantized average input capacitance for power-aware tie-breaking and Pareto retention.
+    pub avg_cap_q: u32,
+    /// Quantized cell leakage power for power-aware tie-breaking and Pareto retention.
+    pub leak_q: u32,
     pub n_inputs: u8,
     pub delay_arr: [i32; 6],
     /// `delay` in fixed-point mapping units (SYNTH-REQ-0514).
@@ -430,6 +434,20 @@ impl CellLib {
                 let mut delay_arr = [0i32; 6];
                 delay_arr[..delay_q.len()].copy_from_slice(&delay_q);
                 self.max_inputs = self.max_inputs.max(ins.len());
+                let avg_cap = if ins.is_empty() {
+                    0.0
+                } else {
+                    c.pins
+                        .iter()
+                        .filter(|p| p.direction == Direction::Input)
+                        .map(|p| p.capacitance.max(0.0))
+                        .sum::<f64>()
+                        / ins.len() as f64
+                };
+                let avg_cap_q = (avg_cap * 1e6).round().clamp(0.0, 1e9) as u32;
+                let leak_q = (c.leakage_power.unwrap_or(0.0).max(0.0) * 1e3)
+                    .round()
+                    .clamp(0.0, 1e9) as u32;
                 self.comb.push(CombCell {
                     n_inputs: ins.len() as u8,
                     name: c.name.clone(),
@@ -438,6 +456,8 @@ impl CellLib {
                     tt,
                     area: c.area,
                     area_q: quantize_area(c.area),
+                    avg_cap_q,
+                    leak_q,
                     delay_arr,
                     delay_q,
                     delay,
@@ -617,19 +637,22 @@ impl CellLib {
                 }
             }
             out.sort_by(|a, b| {
-                let ca = self.comb[a.cell as usize].area;
-                let cb = self.comb[b.cell as usize].area;
+                let ca = &self.comb[a.cell as usize];
+                let cb = &self.comb[b.cell as usize];
                 a.phase
                     .count_ones()
                     .cmp(&b.phase.count_ones())
-                    .then(ca.total_cmp(&cb))
+                    .then(ca.area.total_cmp(&cb.area))
+                    .then(ca.avg_cap_q.cmp(&cb.avg_cap_q))
+                    .then(ca.leak_q.cmp(&cb.leak_q))
                     .then(a.cell.cmp(&b.cell))
             });
             // A later match cannot win if an earlier match has the same referenced
-            // leaf phases, no greater cell area, and no slower pin for every leaf.
-            // Preserve the first match on ties, including its physical implementation.
+            // leaf phases, no greater cell area, no greater input capacitance/leakage,
+            // and no slower pin for every leaf. Keeping equal-area lower-cap/lower-leakage
+            // cells prevents high-drive variants from deleting low-power _1 variants.
             let mut kept = Vec::new();
-            let mut costs: Vec<(u8, u32, [i32; 6])> = Vec::new();
+            let mut costs: Vec<(u8, u32, u32, u32, [i32; 6])> = Vec::new();
             for m in out {
                 let cell = &self.comb[m.cell as usize];
                 let phases = m.leaf_phase;
@@ -638,13 +661,15 @@ impl CellLib {
                     let leaf = m.perm[i] as usize;
                     delays[leaf] = cell.delay_arr[i];
                 }
-                let dominated = costs.iter().any(|(p, a, d)| {
+                let dominated = costs.iter().any(|(p, a, cap, leak, d)| {
                     *p == phases
                         && *a <= cell.area_q
+                        && *cap <= cell.avg_cap_q
+                        && *leak <= cell.leak_q
                         && (0..k.0 as usize).all(|i| d[i] <= delays[i])
                 });
                 if !dominated {
-                    costs.push((phases, cell.area_q, delays));
+                    costs.push((phases, cell.area_q, cell.avg_cap_q, cell.leak_q, delays));
                     kept.push(m);
                 }
             }

@@ -112,7 +112,7 @@ struct DeMorganCandidate {
 
 /// Replaces `root(..., inner(u, v), ...)` with a single `(k + 1)`-input cell over `(!u, !v)`
 /// when the combined cell savings exceed the amortized cost of providing `!u` and `!v`.
-fn demorgan_mux(net: &mut Network, lib: &Model<'_>) -> Result<usize, String> {
+fn demorgan_mux(net: &mut Network, lib: &Model<'_>, allow_dual_seq: bool) -> Result<usize, String> {
     let Some(&(inv_cell, _)) = lib.matching.get(&(1, 0b01)).and_then(|v| v.first()) else {
         return Ok(0);
     };
@@ -121,6 +121,9 @@ fn demorgan_mux(net: &mut Network, lib: &Model<'_>) -> Result<usize, String> {
         .cells
         .iter()
         .map(|old| {
+            if !allow_dual_seq {
+                return None;
+            }
             old.clock?;
             lib.cells
                 .iter()
@@ -1178,8 +1181,18 @@ pub(super) fn recover(
     report: &mut Report,
     ctx: Ctx<'_>,
 ) -> Result<usize, JobError<String>> {
+    recover_with_options(net, lib, report, true, ctx)
+}
+
+pub(super) fn recover_with_options(
+    net: &mut Network,
+    lib: &Model<'_>,
+    report: &mut Report,
+    allow_dual_seq: bool,
+    ctx: Ctx<'_>,
+) -> Result<usize, JobError<String>> {
     ctx.checkpoint()?;
-    let mux = demorgan_mux(net, lib).map_err(JobError::Failed)?;
+    let mux = demorgan_mux(net, lib, allow_dual_seq).map_err(JobError::Failed)?;
     let mux2 = rewrite_mux2(net, lib).map_err(JobError::Failed)?;
     let folded = if mux + mux2 > 0 {
         polarity::fold(net, lib)

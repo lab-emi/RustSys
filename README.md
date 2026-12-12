@@ -26,6 +26,7 @@ Legacy open-source ASIC front-ends chain four separate tools — **sv2v** (Syste
 - **Macro-Aware Timing-Driven Synthesis (`--goal delay` + `opt-timing`)**: Supports opaque hard SRAM macro buses during timing-driven AIG optimization (IHP `8.5 ns`: WNS `-1.11 → +0.89 ns`, `104.1 → 131.5 MHz`; GF180 `65 ns`: `+2.02 → +3.56 ns`, `0` DRVs, ABC `&cec` proven).
 - **Built-In RTL Linter (`rustsys lint`) & Pure-Rust Formal LEC (`rustsys lec`)**: Catches **33 / 33** lint mutants in **4.88 ms** (`0` false positives, 8 Verilator-corroborated classes) and proves **24 / 24** 3-PDK equivalence checks matching ABC across **321 renamed** and **46 inverted** DFFs while catching **44 / 44** hostile mutants with concrete counterexamples.
 - **Automatic Hard-SRAM & RegFile Inference (`--infer-sram`)**: Detects behavioral synchronous memories in RTL and emits `RustSRAM` compiler manifests — cutting standard-cell count by **10×–1,822×** (`0 / 3,200` `iverilog` mismatches) and closing full SoC RTL-to-GDS with **81.1× fewer stdcells** and **127.7× lower VCD power**.
+- **Exact RTL Interface Extraction (`rustsys inspect-interface`)**: Extracts resolved module port directions, packed vector ranges, signedness, and parameters directly from SystemVerilog-2017/Verilog RTL (verified across a `200` positive / `100` negative interface corpus), powering `RustSchem`'s live RTL symbol import and geometry-preserving re-sync (`112 ms` P95 warm sync).
 
 ---
 

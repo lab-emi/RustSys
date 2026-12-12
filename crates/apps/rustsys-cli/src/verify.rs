@@ -110,3 +110,85 @@ pub(crate) fn lec(g: &Globals, args: &crate::args::LecArgs, format_json: bool) -
     };
     finish(g, "rustsys lec", output, status)
 }
+
+pub(crate) fn inspect_interface(
+    g: &Globals,
+    args: &crate::args::InspectInterfaceArgs,
+    format_json: bool,
+) -> ExitCode {
+    use rustsys::view::inspect;
+
+    let mut params = Vec::with_capacity(args.param.len());
+    for raw in &args.param {
+        let Some((k, v)) = raw.split_once('=') else {
+            g.err("rustsys inspect-interface")
+                .diag(&rusteda_core::job::Diag::error(
+                    "A0003",
+                    format!("invalid --param '{raw}': expected NAME=EXPR"),
+                ));
+            return ExitCode::from(2);
+        };
+        params.push((k.trim().to_owned(), v.trim().to_owned()));
+    }
+    let options = inspect::InspectOptions {
+        top: args.top.clone(),
+        defines: crate::proto::job::split_kv(&args.define),
+        include_dirs: args.include.clone(),
+        params,
+        no_predefined_macros: args.no_predefined_macros,
+        ..Default::default()
+    };
+    let report = inspect::inspect_interface(&Sources::Files(args.files.clone()), &options);
+    let output = if args.json || format_json {
+        json(&report)
+    } else {
+        let mut text = String::new();
+        if let Some(m) = &report.module {
+            let _ = writeln!(
+                text,
+                "module {m} ({} ports, {} params)",
+                report.ports.len(),
+                report.params.len()
+            );
+        }
+        for p in &report.params {
+            let val = p.value.map_or_else(|| "?".to_owned(), |v| v.to_string());
+            let _ = writeln!(
+                text,
+                "  param {} = {} (w={}, signed={})",
+                p.name, val, p.width, p.signed
+            );
+        }
+        for port in &report.ports {
+            let shape = match port.shape {
+                inspect::PortShape::Scalar => "scalar".to_owned(),
+                inspect::PortShape::Packed { left, right } => format!("[{left}:{right}]"),
+            };
+            let dir = match port.direction {
+                inspect::PortDirection::Input => "input",
+                inspect::PortDirection::Output => "output",
+                inspect::PortDirection::Inout => "inout",
+            };
+            let sign = if port.signed { " signed" } else { "" };
+            let _ = writeln!(
+                text,
+                "  {dir}{sign} {shape} {} (w={})",
+                port.name, port.width
+            );
+        }
+        for d in &report.diagnostics {
+            let _ = writeln!(
+                text,
+                "{}[{}] {}:{}:{}: {}",
+                d.severity, d.code, d.file, d.line, d.column, d.message
+            );
+        }
+        Ok(text)
+    };
+    finish(
+        g,
+        "rustsys inspect-interface",
+        output,
+        if report.ok { 0 } else { 2 },
+    )
+}

@@ -153,6 +153,12 @@ pub enum Cmd {
         after_help = "Examples:\n  rustsys lec --gold top.sv --gate top_mapped.v --lib cells.lib\n  rustsys lec --gold pkg.sv --gold top.sv -I rtl/include -D SYNTHESIS --gate top_mapped.v --lib cells.lib --top top"
     )]
     Lec(LecArgs),
+    /// Inspect elaborated ports, packed ranges, signedness, and parameters of an RTL module.
+    #[command(
+        name = "inspect-interface",
+        after_help = "Examples:\n  rustsys inspect-interface --top sar_ctrl --param N=8 --format json rtl/sar_ctrl.sv\n  rustsys inspect-interface -I rtl/inc -D WIDTH=12 --json rtl/pkg.sv rtl/top.sv"
+    )]
+    InspectInterface(InspectInterfaceArgs),
     /// Show sections of a run or report.
     #[command(
         after_help = "Examples:\n  rustsys show top.json --section cells --sort count --reverse --limit 0\n  rustsys --runs-root runs show @check-synth --section mismatches --print tsv"
@@ -723,6 +729,31 @@ pub struct ResizeArgs {
     /// Idempotency key `[A-Za-z0-9_-]+`: a repeated request returns the revision it committed.
     #[arg(long = "request-id", value_name = "ID")]
     pub request_id: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct InspectInterfaceArgs {
+    /// SystemVerilog / Verilog source files to inspect in order.
+    #[arg(required = true, value_name = "FILE", value_hint = clap::ValueHint::FilePath)]
+    pub files: Vec<PathBuf>,
+    /// Top module to inspect (default: sole top-level module).
+    #[arg(long, value_name = "MODULE")]
+    pub top: Option<String>,
+    /// Preprocessor include search directory (repeatable).
+    #[arg(short = 'I', long = "include", value_name = "DIR", value_hint = clap::ValueHint::DirPath)]
+    pub include: Vec<PathBuf>,
+    /// Preprocessor macro definition `NAME` or `NAME=VALUE` (repeatable).
+    #[arg(short = 'D', long = "define", value_name = "NAME[=VALUE]")]
+    pub define: Vec<String>,
+    /// Parameter override `NAME=EXPR` (repeatable).
+    #[arg(short = 'P', long = "param", value_name = "NAME=EXPR")]
+    pub param: Vec<String>,
+    /// Do not predefine `SYNTHESIS`.
+    #[arg(long = "no-predefined-macros")]
+    pub no_predefined_macros: bool,
+    /// Emit machine-readable JSON (`rustsys.module-interface.v1`).
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args, Debug)]

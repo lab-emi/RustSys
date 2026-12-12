@@ -11,6 +11,7 @@ mod defparam;
 mod drive;
 mod expr;
 mod hier;
+pub mod inspect;
 mod interface;
 mod merge;
 mod module;
@@ -32,6 +33,10 @@ use rusteda_formats::verilog::{Diagnostic, SourceMap, Span};
 
 use crate::aig::{Aig, Lit};
 use crate::bits::Bv;
+pub use inspect::{
+    INTERFACE_SCHEMA, InspectDiagnostic, InspectOptions, InspectedParam, InspectedPort,
+    InterfaceReport, PortDirection, PortShape, inspect_interface,
+};
 pub use resolve::{Design, OpaqueInstance, OpaquePort, Port, State, StateKind};
 use types::{Range, Ty};
 

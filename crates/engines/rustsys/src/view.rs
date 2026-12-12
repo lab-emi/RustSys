@@ -4,6 +4,7 @@
 //! What front ends use of RustSys (PROTO-REQ-0002): the run entry point, options, report and
 //! netlist types, and the names of phases, steps and metrics (SYNTH-REQ-0710).
 
+pub use crate::elab::inspect;
 pub use crate::electrical::{
     Incremental, IncrementalReport, IterationRecord, Options as ElectricalOptions,
     Report as ElectricalReport, SearchEffort, StopReason, StopRule, refine_corners,

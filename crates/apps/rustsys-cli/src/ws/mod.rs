@@ -453,6 +453,7 @@ pub(crate) fn dispatch_workspace(cli: &Cli, g: &Globals, raw_args: &[OsString]) 
         Cmd::OptTiming(_) => "rustsys opt-timing",
         Cmd::Resize(_) => "rustsys resize",
         Cmd::Completions(_) => "rustsys completions",
+        Cmd::InspectInterface(_) => "rustsys inspect-interface",
     };
 
     let Some(ws_path) = cli.workspace.as_ref() else {
@@ -501,7 +502,9 @@ pub(crate) fn dispatch_workspace(cli: &Cli, g: &Globals, raw_args: &[OsString]) 
             opt_timing::run_ws_opt_timing(&ws, &ws_arg, args, g, &inv, format, quiet)
         }
         Cmd::Resize(args) => opt::run_ws_resize(&ws, &ws_arg, args, g, &inv, format, quiet),
-        Cmd::Completions(_) | Cmd::Lint(_) | Cmd::Lec(_) => unreachable!(),
+        Cmd::Completions(_) | Cmd::Lint(_) | Cmd::Lec(_) | Cmd::InspectInterface(_) => {
+            unreachable!()
+        }
     }
 }
 

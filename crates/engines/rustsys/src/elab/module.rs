@@ -249,7 +249,7 @@ impl<'a> Elaborator<'a> {
         self.finish_var_inits()
     }
 
-    fn choose_top(&self, top: Option<&str>) -> EResult<String> {
+    pub(super) fn choose_top(&self, top: Option<&str>) -> EResult<String> {
         if let Some(t) = top {
             if self.modules.contains_key(t) {
                 return Ok(t.to_string());
@@ -293,7 +293,7 @@ impl<'a> Elaborator<'a> {
         }
     }
 
-    fn elab_package(&mut self, p: &'a ast::Package) -> EResult<()> {
+    pub(super) fn elab_package(&mut self, p: &'a ast::Package) -> EResult<()> {
         let scope = self.new_scope(self.unit_scope, String::new());
         self.scopes[scope].package = Some(p.name.name.clone());
         self.package_scopes.insert(p.name.name.clone(), scope);

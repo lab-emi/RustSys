@@ -6,7 +6,8 @@
 //!
 //! By group: `core` ← `formats` ← `engines` ← `gui`, `apps`; `verify` uses only `core` and
 //! `formats` (other verification crates only as development dependencies); engines never use one
-//! another; nothing depends on `apps`. Development dependencies of `core`, `formats` and `engines`
+//! another. A flow composes engines and independent checkers for an app.
+//! Nothing depends on `apps`. Development dependencies of `core`, `formats` and `engines`
 //! may also name verification crates (fixtures, defects). Crates below `gui` and `apps` use no
 //! user-interface crate (by name prefix, so that a toolkit's companion crates count too).
 //!
@@ -88,7 +89,9 @@ fn allowed_groups(group: &str, kind: Kind) -> &'static [&'static str] {
         "engines" => &["core", "formats"],
         "verify" if dev => &["core", "formats", "verify"],
         "verify" => &["core", "formats"],
-        "gui" | "apps" => &["core", "formats", "engines", "verify", "gui"],
+        "flows" => &["core", "formats", "engines", "verify"],
+        "gui" => &["core", "formats", "engines", "verify", "gui"],
+        "apps" => &["core", "formats", "engines", "verify", "flows", "gui"],
         _ => &[],
     }
 }
@@ -201,6 +204,7 @@ mod tests {
             ("formats/rusteda-formats", "rusteda-formats"),
             ("engines/rustsys", "rustsys"),
             ("engines/demo", "rustsys-demo"),
+            ("flows/rustsys-lec", "rustsys-lec"),
             ("verify/rustsys-check", "rustsys-check"),
             ("verify/rustsys-defects", "rustsys-defects"),
             ("verify/rustsys-fixtures", "rustsys-fixtures"),
@@ -231,6 +235,33 @@ mod tests {
         let mut r = Report::default();
         check(t.root(), &t.files(), &mut r);
         r.errors
+    }
+
+    #[test]
+    fn lec_composes_the_engine_and_checker_only_above_both() {
+        let t = tree(
+            "lec",
+            &[
+                (
+                    "rustsys-cli",
+                    "dependencies",
+                    "rustsys-lec.workspace = true",
+                ),
+                (
+                    "rustsys-lec",
+                    "dependencies",
+                    "rustsys.workspace = true\nrustsys-check.workspace = true",
+                ),
+            ],
+        );
+        assert!(errors(&t).is_empty());
+        for package in ["rustsys", "rustsys-check"] {
+            let t = tree(
+                "lec-edge",
+                &[(package, "dependencies", "rustsys-lec.workspace = true")],
+            );
+            assert_eq!(errors(&t).len(), 1);
+        }
     }
 
     // AGENTS 6.2, 7.1, 9.2 and the RustEDA contract: the edges of the workspace pass, and those of

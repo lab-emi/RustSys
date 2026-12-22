@@ -10,7 +10,8 @@ use super::manifest;
 use std::path::Path;
 
 /// The crates of this tool: group and package name.
-pub(super) const TOOL: [(&str, &str); 5] = [
+pub(super) const TOOL: [(&str, &str); 6] = [
+    ("flows", "rustsys-lec"),
     ("engines", "rustsys"),
     ("verify", "rustsys-check"),
     ("verify", "rustsys-fixtures"),

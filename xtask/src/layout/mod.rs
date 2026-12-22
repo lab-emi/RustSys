@@ -123,7 +123,9 @@ fn top_ok(p: &str) -> bool {
 
 /// Path, source, SPDX header and size rules of AGENTS 6.1, 6.2, 6.6 and 10.7.
 fn check_paths(root: &Path, files: &[String], r: &mut Report) {
-    const GROUPS: [&str; 6] = ["core", "formats", "engines", "verify", "gui", "apps"];
+    const GROUPS: [&str; 7] = [
+        "core", "formats", "engines", "flows", "verify", "gui", "apps",
+    ];
     for f in files {
         if !top_ok(f) {
             r.errors

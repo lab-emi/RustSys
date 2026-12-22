@@ -42,13 +42,15 @@ jobs:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: docs/requirements.txt
-      - run: python -m pip install -r docs/requirements.txt
+      - run: python -m pip install --require-hashes -r docs/requirements.txt
       - name: Build and check the static site
         run: |
           free -h
           ulimit -v 4194304
           timeout 60s python docs/_tools/check_markdown.py
-          /usr/bin/time -v timeout 180s python -m mkdocs build --strict -f docs/mkdocs.yml
+          stage=$(mktemp -d)
+          timeout 60s python docs/_tools/pre_build.py "$stage"
+          /usr/bin/time -v timeout 180s python -m mkdocs build --strict -f "$stage/mkdocs.yml" --site-dir "$PWD/.work/docs-site"
           timeout 60s python docs/_tools/check_site.py .work/docs-site
       - uses: actions/upload-artifact@v4
         with:

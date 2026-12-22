@@ -8,29 +8,31 @@ documentation, not to build or run RustSys.
 
 ## Install the site tools
 
-Python 3.10 or newer is supported by the pinned documentation dependencies.
+Use Python 3.13 to match the documentation workflow.
 
 ```bash
 python3 -m venv .work/docs-venv
-.work/docs-venv/bin/python -m pip install -r docs/requirements.txt
+.work/docs-venv/bin/python -m pip install --require-hashes -r docs/requirements.txt
 ```
 
 With `uv`, the equivalent setup is:
 
 ```bash
 uv venv --python 3.13 .work/docs-venv
-uv pip install --python .work/docs-venv/bin/python -r docs/requirements.txt
+uv pip install --python .work/docs-venv/bin/python --require-hashes -r docs/requirements.txt
 ```
 
 `docs/requirements.in` pins the three direct tools; `docs/requirements.txt`
 locks their transitive dependencies. Refresh the lock deliberately with
-`uv pip compile docs/requirements.in --output-file docs/requirements.txt`.
+`uv pip compile --generate-hashes docs/requirements.in --output-file docs/requirements.txt`.
 
 ## Build and check
 
 ```bash
 .work/docs-venv/bin/python docs/_tools/check_markdown.py
-.work/docs-venv/bin/python -m mkdocs build --strict -f docs/mkdocs.yml
+stage=$(mktemp -d)
+.work/docs-venv/bin/python docs/_tools/pre_build.py "$stage"
+.work/docs-venv/bin/python -m mkdocs build --strict -f "$stage/mkdocs.yml" --site-dir "$PWD/.work/docs-site"
 .work/docs-venv/bin/python docs/_tools/check_site.py .work/docs-site
 ```
 
@@ -40,15 +42,14 @@ root README. The strict build rejects broken site links and missing navigation p
 The final check resolves local HTML links, images, scripts, and fragment
 targets in the built output. It does not contact remote websites.
 
-For a local preview, run the following command and stop it when finished:
+The pre-build step copies tracked files into a fresh temporary directory.
+Stage new pages with `git add` before building. Rerun the build after each
+edit. Preview the checked output on the loopback interface and stop the
+server with Ctrl+C.
 
 ```bash
-.work/docs-venv/bin/python -m mkdocs serve -f docs/mkdocs.yml --dev-addr 127.0.0.1:8000
+.work/docs-venv/bin/python -m http.server 8000 --bind 127.0.0.1 --directory .work/docs-site
 ```
-
-The preview URL includes `/RustSys/`, matching the configured GitHub Pages
-path. A local documentation preview does not start a RustEDA service or change
-the CLI's daemonless execution model.
 
 ## Where to edit
 

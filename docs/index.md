@@ -19,4 +19,4 @@ On the historical PicoRV32 run the strict equivalence check returned `LEC004`. A
 
 ## Acknowledgments
 
-Yosys and ABC provide executable references. The [archive notices](../THIRD_PARTY_NOTICES.md) cover the SERV RTL, including its ISC files and Apache-2.0 decoder.
+Yosys and ABC provide executable references. The [archive notices](https://github.com/lab-emi/RustSys/blob/06a530bad8ed4f2d4db91ddf5143a80c04e4fe41/THIRD_PARTY_NOTICES.md) cover the SERV RTL, including its ISC files and Apache-2.0 decoder.

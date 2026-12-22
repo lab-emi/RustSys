@@ -19,4 +19,4 @@ assumptions, resource limits and any unresolved proof obligations.
 ## Measurement and reproduction
 
 See [CPU performance and scaling](performance.md) and the
-[reference cases](../../verification/benchmarks/open-hardware/README.md).
+[reference cases](https://github.com/lab-emi/RustSys/blob/06a530bad8ed4f2d4db91ddf5143a80c04e4fe41/verification/benchmarks/open-hardware/README.md).

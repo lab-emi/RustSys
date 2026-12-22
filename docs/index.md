@@ -9,7 +9,9 @@ Synthesize a SystemVerilog subset, lint RTL and compare netlists. Check proof sc
 
 ## Scope
 
-On the historical PicoRV32 run the strict equivalence check returned `LEC004`. A completed physical run cannot override that result. Treat bounded and inconclusive proofs separately from proven equivalence.
+<!-- facts:RustSys -->
+The historical PicoRV32 run returned `LEC004`. A completed physical run cannot override an inconclusive proof.
+<!-- /facts:RustSys -->
 
 ## Read the guides
 

@@ -15,7 +15,9 @@ Synthesis and equivalence, implemented in Rust. Synthesize a SystemVerilog subse
 
 ## Scope
 
-On the historical PicoRV32 run the strict equivalence check returned `LEC004`. A completed physical run cannot override that result. Treat bounded and inconclusive proofs separately from proven equivalence.
+<!-- facts:RustSys -->
+The historical PicoRV32 run returned `LEC004`. A completed physical run cannot override an inconclusive proof.
+<!-- /facts:RustSys -->
 
 Check proof scope and timeouts. Native equivalence uses SAT, FRAIG sweeping and induction. ABC supplies external PDR checks.
 

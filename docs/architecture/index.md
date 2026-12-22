@@ -42,6 +42,6 @@ Readers take shared locks. A mutation computes from a concrete base revision and
 
 ## CPU and native acceleration
 
-The deterministic pure-Rust CPU backend defines the reference computation. Native CUDA can accelerate mapping cut passes; exact area-recovery work stays on the CPU. Metal is planned. A requested unavailable backend fails explicitly, and GPU results require differential checks against the CPU reference.
+The deterministic Rust CPU backend defines the reference computation. Native CUDA can accelerate mapping cut passes; exact area-recovery work stays on the CPU. Metal is planned. A requested unavailable backend fails explicitly, and GPU results require differential checks against the CPU reference.
 
 See [compute specifications](../specs/compute/README.md), [synthesis specifications](../specs/synth/README.md), and [architecture decisions](../adr/0004-rusteda-crate-map-and-shared-crates.md).

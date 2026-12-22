@@ -104,7 +104,7 @@ may benefit little from extra workers; the end-to-end measurements include that 
 
 For each design/library, all three repetitions must complete. RustSys's 1-core and 16-core netlists must be **byte-identical**, with identical mapped cells and area. This binds the parallel speedup to the same implementation and preserves timing under the same constraints.
 
-Comparative area and Fmax are reported independently for both tools. Identical RustSys netlists do not imply universal PPA superiority over Yosys. Include every selected case rather than reporting only favorable rows.
+Comparative area and maximum frequency are reported independently for both tools. Identical RustSys netlists do not imply universal PPA superiority over Yosys. Include every selected case rather than reporting only favorable rows.
 
 A prior LEC certificate can be reused only for the exact measured netlist, input RTL, and library bytes. Changed netlists need a new proof. The common campaign exports every output and state/event obligation from an independent RTL model and reimports the actual exported netlist. External ABC checks complete Boolean obligations. Inferred multiply/add blocks use exact operand/result observations: Arisca proves the extracted arithmetic, while ABC checks extraction, reconstruction, the complete Boolean context and transport to the actual measured netlist. Every stage must complete. The ordinary X/Z data and undriven values are completed to zero; this is the documented RustSys language model, not a four-state equivalence claim. No original state or output obligation is removed. Exact full-core certificates can be reused only for unchanged input, library, and netlist bytes. Independent positive, data-corruption, and clock-corruption controls cover both PDKs; arithmetic controls cover signed overflow and low/high-bit faults.
 
@@ -114,19 +114,19 @@ All functional comparisons retain arbitrary implementation initial states under 
 
 An opaque OpenSTA executable analyzes the exact exported netlist using the same TT library, ideal root clock, 100 ps input/clock slew, 10 fF output load, and zero I/O delay budgets. No estimated or routed wire parasitics are added. Constraint-check output is retained.
 
-The [OpenSTA command reference](https://opensta.readthedocs.io/en/latest/Commands/#report_clock_min_period) defines the reported minimum-period metric over same-clock, same-edge register setup paths. It excludes port paths, cross-edge paths, and level-sensitive latch paths. Harness reports label this **setup-Fmax estimate**; it is not post-layout Fmax, timing signoff, hold closure, or a physical DRC result.
+The [OpenSTA command reference](https://opensta.readthedocs.io/en/latest/Commands/#report_clock_min_period) defines the reported minimum-period metric over same-clock, same-edge register setup paths. It excludes port paths, cross-edge paths, and level-sensitive latch paths. Harness reports label this **setup frequency estimate**; it is not post-layout maximum frequency, timing signoff, hold closure, or a physical DRC result.
 
 Unclocked and otherwise unconstrained endpoints are also outside this estimate. These warnings remain in the bound `check_setup` receipts; they are not counted as passing timing paths.
 
 OpenSTA's structural reader rejects signed wire declarations retained for unused loop integers in some Yosys netlists. A bounded adapter erases that marker only after checking that each wire appears solely in its declaration and an optional constant driver. Any port, cell, alias or expression use rejects the adaptation. Every port, cell, bit and connection remains unchanged. Receipts bind the measured netlist, adapted analysis file and exact edit ledger; failed reader attempts stay in the record.
 
-The 1000 ns reference clock period is a loose analysis reference. OpenSTA derives a minimum period from the constrained paths; the reports do not give the reference clock's frequency as Fmax. Missing paths, model errors, resource limits, and absent metrics remain unverified.
+The 1000 ns reference clock period is a loose analysis reference. OpenSTA derives a minimum period from the constrained paths; the reports do not give the reference clock's frequency as maximum frequency. Missing paths, model errors, resource limits, and absent metrics remain unverified.
 
 The harness computes MHz as `1000 / reported minimum period in ns`. It checks that this period and OpenSTA's separately printed frequency agree within their printed rounding intervals. This avoids rejecting a valid low-frequency result merely because OpenSTA rounds the frequency to two decimal places. Both original values remain in the receipts; the derived frequency retains the precision limit of the reported period.
 
 A critical-path load beyond the Liberty characterization range makes the raw
 setup estimate an extrapolation; it does not establish achievable frequency.
-Usable Fmax requires electrical and physical closure, followed by new timing and
+Usable maximum frequency requires electrical and physical closure, followed by new timing and
 equivalence checks of the resulting netlists.
 
 ## Reproduce the campaign

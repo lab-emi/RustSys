@@ -97,12 +97,13 @@ fn top_ok(p: &str) -> bool {
         ".config",
         "LICENSES",
     ];
-    const TOPS: [&str; 18] = [
+    const TOPS: [&str; 19] = [
         "Cargo.toml",
         "Cargo.lock",
         "README.md",
         "LICENSE",
         "NOTICE",
+        "THIRD_PARTY_NOTICES.md",
         "CHANGELOG.md",
         "CONTRIBUTING.md",
         "SECURITY.md",

@@ -8,7 +8,7 @@ Use `rustsys --help`, `rustsys <command> --help`, and `rusteda <command> --help`
 |---|---|
 | `rustsys synth` | Read a design, optimize it, map standard cells, optionally infer SRAM macros (`--infer-sram`), and emit a netlist/report. |
 | `rustsys lint` | Check synthesizable SV-2017/Verilog RTL for width, latch, and connectivity defects. |
-| `rustsys lec` | Prove SAT/IC3 formal equivalence between multi-file golden RTL (`--gold`, `-I`, `-D`) and a mapped/routed gate netlist. |
+| `rustsys lec` | Prove SAT, FRAIG sweeping and induction formal equivalence between multi-file golden RTL (`--gold`, `-I`, `-D`) and a mapped/routed gate netlist. |
 | `rustsys check synth` | Compare RTL or another supported source with a structural implementation. |
 | `rustsys show [RUN]` | Query a recorded run or report file; default to the latest run under the runs root. |
 | `rustsys -w DIR report` | Query `synth.json` or `check.json` in a workspace revision. |

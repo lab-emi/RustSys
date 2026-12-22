@@ -35,7 +35,7 @@ Rust, always built), `cuda` on Linux and `metal` on Apple Silicon.
   while the design is read and optimized (COMPUTE-REQ-0003, SYNTH-REQ-0518).
 
 ## Consequences
-- Priority-cut enumeration and selection live in `rusteda_compute::cut::Session` behind a pure-Rust
+- Priority-cut enumeration and selection live in `rusteda_compute::cut::Session` behind a Rust
   host interface; `rustsys` contains no GPU kernel sources or `unsafe` blocks.
 - The `cuda` runtime needs the CUDA driver and the NVRTC library of a CUDA toolkit at run time;
   without them the runtime fails its preparation and reports an input error (`S0530`).

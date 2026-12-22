@@ -19,7 +19,7 @@ rustsys --version
 rustsys synth --help
 ```
 
-`rustsys` defaults to `--device auto` (honoring `$RUSTEDA_DEVICE`) and always falls back safely to pure-Rust CPU execution when neither Metal nor CUDA is compiled or available. For a strictly CPU-only build without GPU features:
+`rustsys` defaults to `--device auto` (honoring `$RUSTEDA_DEVICE`) and always falls back safely to Rust CPU execution when neither Metal nor CUDA is compiled or available. For a strictly CPU-only build without GPU features:
 
 ```sh
 cargo install --locked --path crates/apps/rustsys-cli --no-default-features

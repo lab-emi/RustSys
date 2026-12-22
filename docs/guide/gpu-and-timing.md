@@ -1,6 +1,6 @@
 # GPU mapping and timing refinement
 
-RustSys defaults to `--device auto` (honoring `$RUSTEDA_DEVICE`), which uses the `rusteda-compute` hardware/workload scheduler to pick the fastest available backend and always falls back safely to pure-Rust CPU execution when neither Apple Metal nor NVIDIA CUDA is compiled or available. GPU mapping accelerates selected priority-cut passes, and timing refinement adds a load-aware implementation estimate.
+RustSys defaults to `--device auto` (honoring `$RUSTEDA_DEVICE`), which uses the `rusteda-compute` hardware/workload scheduler to pick the fastest available backend and always falls back safely to Rust CPU execution when neither Apple Metal nor NVIDIA CUDA is compiled or available. GPU mapping accelerates selected priority-cut passes, and timing refinement adds a load-aware implementation estimate.
 
 ## Select a mapping backend
 
@@ -17,7 +17,7 @@ rustsys --device cuda synth --lib cells.lib \
 Global `--device <auto|cpu|gpu|metal|cuda>` (and the subcommand `--backend` flag) selects the mapping backend:
 
 - `auto` (default): evaluates graph width, level count, and host CPU/GPU telemetry via `rusteda-compute`; keeps small or narrow-level designs on multi-core CPU (`rayon`) and dispatches wide cut-mapping passes to Apple Metal or NVIDIA CUDA when profitable, always falling back cleanly to CPU if no GPU is available.
-- `cpu`: pure-Rust `rayon` implementation, always available.
+- `cpu`: Rust `rayon` implementation, always available.
 - `metal`: native Apple Silicon Metal priority-cut kernels via zero-dependency macOS Objective-C FFI (built with `--features metal`).
 - `cuda`: native CUDA C priority-cut kernels on NVIDIA GPUs (built with `--features cuda`), requiring a compatible NVIDIA driver and NVRTC (`CUDA_PATH`) at runtime.
 - `gpu`: selects the first usable compiled GPU runtime (`metal` on macOS, `cuda` on NVIDIA hosts) after device preparation and a self-test.

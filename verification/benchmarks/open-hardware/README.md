@@ -93,8 +93,8 @@ are quantified. The common language model completes ordinary X/Z data and
 undriven wires to zero **without initializing registers**. Every implementation
 initial state remains covered. Export itself stays undecided until external CEC
 completes. `sta_benchmark.py` separately runs opaque OpenSTA under the same TT,
-ideal-clock/zero-wire setup model for both tools. Its reported setup-Fmax is not
-routed or signoff Fmax.
+ideal-clock/zero-wire setup model for both tools. Its reported setup frequency estimate is not
+a routed frequency measurement.
 
 For inferred multiplication/addition, `observed_proof.py` captures an untrusted
 pre-ABC checkpoint using the same public v3 commands. Optional native observations
@@ -254,7 +254,7 @@ load and its Liberty limits are observations, not a global electrical pass.
 `additional_report.py --workspace .work/ez130-measurements --validation .work/ez130-validation --controls .work/ez130-controls --output verification/benchmarks/open-hardware/results/YYYY-MM-DD-ez130 --update-docs`
 publishes only the complete, bound five-design matrix. Use a 2 GiB / 600 s parent
 guard. The combined overview retains all baseline rows and adds EZ130 area,
-setup-Fmax, process RSS and speedup rows in README, documentation homepage and
+setup frequency estimate, process RSS and speedup rows in README, documentation homepage and
 benchmark guide. Its archive retains the sampling, proof and timing scope.
 
 The EZ130 release's TIEHI/TIELO Liberty `driver_type` attributes conflict with
@@ -723,7 +723,7 @@ Constant sign-bit specializations also require an external ABC cofactor proof.
 
 Two complete external LECs connect the original RTL to the ideal arithmetic
 model, and the unmodified pre-mapping circuit to the measured mapped netlist.
-Only independently certified multiplier outputs differ between the two middle
+Only independently checked multiplier outputs differ between the two middle
 models. The adapter verifies those exact replacements and the shared file hashes
 before composing the three proofs. A component proof or an incomplete side LEC
 cannot make the CPU `Proven`. No reset sequence or startup-cycle exclusion is used.
@@ -961,11 +961,37 @@ the tested source by its SHA-256, not an invented Git revision.
 |---|---|---|
 | Ibex | [lowRISC/ibex, v2.1.0](https://github.com/lowRISC/ibex/tree/38c070939183cc10940b66c8e9e04eeca6b65470) | Apache-2.0 |
 | PicoRV32 | [YosysHQ/picorv32](https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461) | ISC |
-| SERV | [olofk/serv](https://github.com/olofk/serv/tree/f200eb2ed7b69ac1c6b8eddd47654522aeee5ce8) | ISC |
+| SERV | [olofk/serv](https://github.com/olofk/serv/tree/f200eb2ed7b69ac1c6b8eddd47654522aeee5ce8) | ISC for 17 files and Apache-2.0 for `serv_compdec.v` |
 | VexRiscv | [LiteX's published Verilog](https://github.com/litex-hub/pythondata-cpu-vexriscv/tree/642ecfed1c84460555d6d803d660cc60cfc1ecb6), generated from [SpinalHDL/VexRiscv](https://github.com/SpinalHDL/VexRiscv) | MIT |
 
-Upstream source trees and generated netlists stay in ignored `.work/`; they are
-not copied into RustSys's implementation or synthetic unit-test corpus.
+### Historical SERV evidence
+
+Three older measurements include RTL copies inside split gzip archives.
+The parts preserve the original measurement bytes. They lack the accompanying
+license texts. Keep the whole repository together for review. No individual
+parts or reconstructed tarballs are offered as release downloads.
+
+Read [NOTICE](../../../NOTICE), the [ISC permission](../../../LICENSES/ISC.txt)
+and [Apache license](../../../LICENSES/Apache-2.0.txt) with the
+[member map](serv-members.json). In each listed directory, append each file's
+`rustsys` or `yosys` basename as specified by `layout`. For hard links the same
+basename under `link_directory` identifies the original. This also covers
+`priority-source-4.v`, the renamed Apache decoder. Older copies of
+`designs.json` in evidence can predate the correction.
+
+| Run | Regular sets | Hard-link sets |
+| --- | ---: | ---: |
+| 2026-10-21-default-multicore | 32 | 16 |
+| 2026-10-23-ez130 | 8 | 4 |
+| 2026-10-23-serv-area | 12 | 12 |
+
+From the RustSys root run the following check. It verifies the ordered parts,
+archive and member identities without extracting files. It covers these
+SERV copies only. Other inputs require separate review before redistribution.
+
+```sh
+python3 verification/benchmarks/open-hardware/audit_serv.py
+```
 
 ## Recorded results
 

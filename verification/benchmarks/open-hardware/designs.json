@@ -27,7 +27,7 @@
       "name": "SERV",
       "repo": "https://github.com/olofk/serv",
       "commit": "f200eb2ed7b69ac1c6b8eddd47654522aeee5ce8",
-      "license": "ISC",
+      "license": "ISC AND Apache-2.0",
       "top": "serv_rf_top",
       "configuration": "upstream defaults, W=1, WITH_CSR=1, internal register file",
       "sources": ["rtl/serv_*.v"]

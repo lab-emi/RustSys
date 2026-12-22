@@ -78,7 +78,7 @@ rejected before modifying the netlist. Units and capacitance ranges are interpre
 for each corner. Bounded repair checks cap/transition and then weighted fanout across all
 corners, before and after primary-library setup sizing (up to three sweeps per mode). Sizing
 reserves a fraction of remaining area for subsequent repair. A previously legal cover is retained
-if subsequent refinement loses electrical feasibility. Report each corner's final rule violations. Setup optimization remains single-corner; only independent STA establishes Fmax at
+if subsequent refinement loses electrical feasibility. Report each corner's final rule violations. Setup optimization remains single-corner; only independent STA establishes maximum frequency at
 other corners. Reordering compatible corners can change heuristics but not functional behavior.
 
 

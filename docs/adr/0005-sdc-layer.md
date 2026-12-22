@@ -9,7 +9,7 @@
 ## Context
 Timing constraints arrive as Synopsys Design Constraints (SDC) files (`[@sdc2016]`) written in a
 subset of Tcl (`[@tcl86]`). Embedding a third-party C Tcl interpreter would pull in an unsafe runtime
-with filesystem, process, and socket access, breaking the pure-Rust, deterministic, dependency-free
+with filesystem, process, and socket access, breaking the Rust, deterministic, dependency-free
 contract of `rusteda-formats` (`std` + `rusteda-core` only). At the same time, real synthesis and
 place-and-route constraint scripts use Tcl variables, environment dictionary reads and writes,
 arithmetic expressions, conditionals with `info exists`, list manipulation, plain-list `foreach`

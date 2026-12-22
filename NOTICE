@@ -7,7 +7,25 @@ present) and their specifications (docs/specs/core, compute, verilog, liberty an
 docs/specs/workspace and rusteda-cli where present):
 Copyright 2026 RustEDA contributors
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+RustSys project code is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-Third-party assets bundled in this repository are listed below together with their licenses.
-(none yet)
+Historical SERV evidence
+
+The three split evidence archives in verification/benchmarks/open-hardware/results
+for 2026-10-21-default-multicore, 2026-10-23-ez130 and 2026-10-23-serv-area
+contain copies of SERV from https://github.com/olofk/serv at revision
+f200eb2ed7b69ac1c6b8eddd47654522aeee5ce8. File contents match the upstream
+revision. Some copies have different names or are stored as hard links.
+
+Seventeen RTL files per set carry ISC notices from Olof Kindgren, 2018–2024.
+Retain the per-file years in verification/benchmarks/open-hardware/serv-members.json
+and the copyright and permission text in LICENSES/ISC.txt.
+
+The decoder serv_compdec.v, including src_4_serv_compdec.v and priority-source-4.v,
+is covered by LICENSES/Apache-2.0.txt. Copyright lowRISC contributors.
+Copyright 2018 ETH Zurich and University of Bologna, see also CREDITS.md.
+Adapted to SERV by @Abdulwadoodd during the spring 2022 LFX Mentorship program.
+
+Keep these notices, both licenses and the member map with the repository.
+The historical archive bytes are unchanged. This corrects the earlier
+single-license summary. See THIRD_PARTY_NOTICES.md for additional inputs.

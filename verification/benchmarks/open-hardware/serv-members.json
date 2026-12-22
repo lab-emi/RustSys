@@ -1,0 +1,591 @@
+{
+  "schema": "rustsys.serv-members.v1",
+  "source": "https://github.com/olofk/serv",
+  "revision": "f200eb2ed7b69ac1c6b8eddd47654522aeee5ce8",
+  "files": [
+    {
+      "upstream": "rtl/serv_aligner.v",
+      "sha256": "adeff8f442db6c93f48e551721146b40c398ab14dcb5b22339746329e7a24f3b",
+      "license": "ISC",
+      "copyright": "2022 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_0_serv_aligner.v",
+      "yosys": "priority-source-0.v"
+    },
+    {
+      "upstream": "rtl/serv_alu.v",
+      "sha256": "2e0c31b5b992618e514083aacf10cb38c2229b68b3b1e93d6663104f32143332",
+      "license": "ISC",
+      "copyright": "2018 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_1_serv_alu.v",
+      "yosys": "priority-source-1.v"
+    },
+    {
+      "upstream": "rtl/serv_bufreg.v",
+      "sha256": "76404174ec92c6cf68e0042798dede84d77c5e454c7f428afc7b9f612a3c52d4",
+      "license": "ISC",
+      "copyright": "2019 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_2_serv_bufreg.v",
+      "yosys": "priority-source-2.v"
+    },
+    {
+      "upstream": "rtl/serv_bufreg2.v",
+      "sha256": "6586c95a64a064ff6f4d001996d33f15e0f6d452e01ebb4da6120db06ddd0a51",
+      "license": "ISC",
+      "copyright": "2022 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_3_serv_bufreg2.v",
+      "yosys": "priority-source-3.v"
+    },
+    {
+      "upstream": "rtl/serv_compdec.v",
+      "sha256": "b1799ad9c5f10756fc336788d4bf871c5a6d4181c2f62568fad1b3bbe86504ae",
+      "license": "Apache-2.0",
+      "copyright": "lowRISC contributors. Copyright 2018 ETH Zurich and University of Bologna. Adapted by @Abdulwadoodd during the spring 2022 LFX Mentorship program. See CREDITS.md.",
+      "rustsys": "src_4_serv_compdec.v",
+      "yosys": "priority-source-4.v"
+    },
+    {
+      "upstream": "rtl/serv_csr.v",
+      "sha256": "2dd7167ed44817d921318a5d463281b43820c25e476039a604e95948be567e62",
+      "license": "ISC",
+      "copyright": "2018 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_5_serv_csr.v",
+      "yosys": "priority-source-5.v"
+    },
+    {
+      "upstream": "rtl/serv_ctrl.v",
+      "sha256": "eb198ba7594f918da2784f9b6f8c82de1b95e3ffdd3383f2f533872999e9dab5",
+      "license": "ISC",
+      "copyright": "2018 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_6_serv_ctrl.v",
+      "yosys": "priority-source-6.v"
+    },
+    {
+      "upstream": "rtl/serv_debug.v",
+      "sha256": "815a6b0da1a49d41faa72edd8f397f89ec79334b292b94991f60002b0776082f",
+      "license": "ISC",
+      "copyright": "2024 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_7_serv_debug.v",
+      "yosys": "priority-source-7.v"
+    },
+    {
+      "upstream": "rtl/serv_decode.v",
+      "sha256": "eac5b2097ebd1f4587d2aa27aba130897d057dd8a28ba678edce0f2a3c9f640a",
+      "license": "ISC",
+      "copyright": "2018 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_8_serv_decode.v",
+      "yosys": "priority-source-8.v"
+    },
+    {
+      "upstream": "rtl/serv_immdec.v",
+      "sha256": "80ec5a265194eb40f3413742fc9da0a23ed78f8bdf5add3e58b45fa1850b2bd5",
+      "license": "ISC",
+      "copyright": "2020 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_9_serv_immdec.v",
+      "yosys": "priority-source-9.v"
+    },
+    {
+      "upstream": "rtl/serv_mem_if.v",
+      "sha256": "a4fbd74579447710ed43e81dd80b4ea9415da0a3425a447f29446f9bd7a9aa6f",
+      "license": "ISC",
+      "copyright": "2018 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_10_serv_mem_if.v",
+      "yosys": "priority-source-10.v"
+    },
+    {
+      "upstream": "rtl/serv_rf_if.v",
+      "sha256": "63fd0d2ec2f89201b20690c467ebbcae964a85b4570254a95154f832cf0dcb2e",
+      "license": "ISC",
+      "copyright": "2019 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_11_serv_rf_if.v",
+      "yosys": "priority-source-11.v"
+    },
+    {
+      "upstream": "rtl/serv_rf_ram.v",
+      "sha256": "779ad3243dfa648f276240d260ff4ac1a1e83cc1364afb93d40c586905ce4338",
+      "license": "ISC",
+      "copyright": "2019 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_12_serv_rf_ram.v",
+      "yosys": "priority-source-12.v"
+    },
+    {
+      "upstream": "rtl/serv_rf_ram_if.v",
+      "sha256": "abb39b6bdf4d335bd2f90f75ddb1a410500a1a51a3e9f170453cb491d98d8697",
+      "license": "ISC",
+      "copyright": "2019 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_13_serv_rf_ram_if.v",
+      "yosys": "priority-source-13.v"
+    },
+    {
+      "upstream": "rtl/serv_rf_top.v",
+      "sha256": "89faedf7530c34305bfbffd261732d95016bf5627f10b7bbafaa8e1fd6cd49c9",
+      "license": "ISC",
+      "copyright": "2019 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_14_serv_rf_top.v",
+      "yosys": "priority-source-14.v"
+    },
+    {
+      "upstream": "rtl/serv_state.v",
+      "sha256": "f7f981a28ed92243d812b3e6d723a77ec9278c7690eb4a530edc136aed5319b3",
+      "license": "ISC",
+      "copyright": "2019 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_15_serv_state.v",
+      "yosys": "priority-source-15.v"
+    },
+    {
+      "upstream": "rtl/serv_synth_wrapper.v",
+      "sha256": "ca429e8f6867acb12d702c9c7d1b592dbb81982c7915b75b6eed2962833ccdff",
+      "license": "ISC",
+      "copyright": "2021 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_16_serv_synth_wrapper.v",
+      "yosys": "priority-source-16.v"
+    },
+    {
+      "upstream": "rtl/serv_top.v",
+      "sha256": "c35b88bed5732309069203b2d04421622eaae108d5bf5daef3de273daf43388e",
+      "license": "ISC",
+      "copyright": "2018 Olof Kindgren <olof@award-winning.me>",
+      "rustsys": "src_17_serv_top.v",
+      "yosys": "priority-source-17.v"
+    }
+  ],
+  "archives": {
+    "2026-10-21-default-multicore": {
+      "archive_sha256": "3e63c6972ba5cd9678ff9768dcff7146008ef792ba2717c963f97d7b711196b9",
+      "index_sha256": "d15934274c06a9a468fbe85ec29789eb50ce1c7fee01d0173a8dbcefdbaf10bf",
+      "sets": [
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-0/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-0/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-0/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-1/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-1/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-1/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-2/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-2/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-2/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-3/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-3/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-3/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/yosys-0",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/yosys-1",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/yosys-2",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/yosys-3",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-0/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-0/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-0/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-1/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-1/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-1/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-2/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-2/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-2/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-3/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-3/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/1c/rustsys-3/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/yosys-0",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/yosys-1",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/yosys-2",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/1c/yosys-3",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-0/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-0/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/16c/rustsys-0/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-1/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-1/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/16c/rustsys-1/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-2/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-2/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/16c/rustsys-2/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-3/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-3/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/16c/rustsys-3/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/yosys-0",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/yosys-1",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/yosys-2",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/yosys-3",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/rustsys-0/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/rustsys-0/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/1c/rustsys-0/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/rustsys-1/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/rustsys-1/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/1c/rustsys-1/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/rustsys-2/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/rustsys-2/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/1c/rustsys-2/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/rustsys-3/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/rustsys-3/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/1c/rustsys-3/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/yosys-0",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/yosys-1",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/yosys-2",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/1c/yosys-3",
+          "layout": "yosys",
+          "link_directory": null
+        }
+      ]
+    },
+    "2026-10-23-ez130": {
+      "archive_sha256": "1aea398bb48fb0b8a6f7df9f8c78fce6e3cd85837c2a3b8f79c283ebd2e74b3a",
+      "index_sha256": "7aad6940a3bdac951c290876ef8bab488e7b7834f5d0f5e9c720b4834502050a",
+      "sets": [
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-0/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-0/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/ez130_8t_tt/16c/rustsys-0/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-1/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-1/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/ez130_8t_tt/16c/rustsys-1/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-2/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-2/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/ez130_8t_tt/16c/rustsys-2/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-3/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-3/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/ez130_8t_tt/16c/rustsys-3/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/yosys-0",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/yosys-1",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/yosys-2",
+          "layout": "yosys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/yosys-3",
+          "layout": "yosys",
+          "link_directory": null
+        }
+      ]
+    },
+    "2026-10-23-serv-area": {
+      "archive_sha256": "38e4ef232dd0cce3ae0ca5327fee1562460d1896934fb709cafd27c42f0da531",
+      "index_sha256": "d85da427158ad44035a7841baee322db1db6596a500eccb8053cb08a3d567ef1",
+      "sets": [
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-0/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-0/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/ez130_8t_tt/16c/rustsys-0/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-1/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-1/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/ez130_8t_tt/16c/rustsys-1/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-2/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-2/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/ez130_8t_tt/16c/rustsys-2/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-3/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/ez130_8t_tt/16c/rustsys-3/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/ez130_8t_tt/16c/rustsys-3/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-0/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-0/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-0/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-1/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-1/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-1/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-2/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-2/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-2/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-3/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-3/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/gf180mcu7t_tt/16c/rustsys-3/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-0/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-0/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/16c/rustsys-0/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-1/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-1/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/16c/rustsys-1/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-2/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-2/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/16c/rustsys-2/ws/revisions/rev0001/rtl"
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-3/ws/revisions/rev0001/rtl",
+          "layout": "rustsys",
+          "link_directory": null
+        },
+        {
+          "directory": "measurements/serv/sky130hd_tt/16c/rustsys-3/ws/revisions/rev0002/rtl",
+          "layout": "rustsys",
+          "link_directory": "measurements/serv/sky130hd_tt/16c/rustsys-3/ws/revisions/rev0001/rtl"
+        }
+      ]
+    }
+  }
+}

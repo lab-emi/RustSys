@@ -23,3 +23,20 @@ path = [
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 RustEDA contributors"
 SPDX-License-Identifier = "Apache-2.0"
+
+# The chunks contain RustSys records and mixed-license SERV RTL. Resolve
+# individual members and their exact notices using open-hardware/serv-members.json.
+[[annotations]]
+path = [
+    "verification/benchmarks/open-hardware/results/2026-10-21-default-multicore/evidence.tar.gz.part-*",
+    "verification/benchmarks/open-hardware/results/2026-10-23-ez130/evidence.tar.gz.part-*",
+    "verification/benchmarks/open-hardware/results/2026-10-23-serv-area/evidence.tar.gz.part-*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = [
+    "2026 RustSys contributors",
+    "2018-2024 Olof Kindgren",
+    "lowRISC contributors",
+    "2018 ETH Zurich and University of Bologna",
+]
+SPDX-License-Identifier = "Apache-2.0 AND ISC"

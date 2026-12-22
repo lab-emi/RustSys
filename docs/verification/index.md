@@ -18,7 +18,7 @@ The native interpreter shares format readers and core types with synthesis, whil
 
 ## Timing evidence
 
-An independent OpenSTA executable analyzes the exact mapped netlist under a common TT, ideal-clock, zero-wire model. Its setup-Fmax estimate is separate from functional equivalence and from routed timing closure. Read the [timing assumptions](../guide/performance.md#interpret-the-timing-estimate), excluded path classes and raw constraint-check output before using the number.
+An independent OpenSTA executable analyzes the exact mapped netlist under a common TT, ideal-clock, zero-wire model. Its setup frequency estimate is separate from functional equivalence and from routed timing closure. Read the [timing assumptions](../guide/performance.md#interpret-the-timing-estimate), excluded path classes and raw constraint-check output before using the number.
 
 No timing result implies physical DRC, placement/routing, clock-tree correctness or hold closure. Missing results remain missing; they are never printed as zero violations.
 

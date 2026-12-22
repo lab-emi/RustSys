@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Clean-room, pure-Rust SystemVerilog-2017 synthesis, RTL linting, automatic SRAM inference, and SAT/IC3 formal equivalence checking (LEC).</strong><br>
-  1.03×–4.00× faster same-host synthesis vs Yosys 0.71+ABC (0.47–0.98 s, 0% GPU) · Zero <code>sv2v</code> · 33/33 lint · 24/24 SAT/IC3 LEC<br><br>
+  1.08×–6.61× faster same-host synthesis vs Yosys 0.71+ABC (0.48–0.60 s, 0% GPU audited) · Zero <code>sv2v</code> · 33/33 lint · 24/24 SAT/IC3 LEC<br><br>
   <a href="https://lab-emi.github.io/RustEDA/modules/rustsys/">Documentation</a> ·
   <a href="https://github.com/lab-emi/RustEDA">RustEDA Suite</a> ·
   <a href="https://lab-emi.github.io/RustEDA/benchmarks/multi-design/">Apple M6 Benchmarks</a> ·
@@ -21,11 +21,11 @@
 
 Legacy open-source ASIC front-ends chain four separate tools — **sv2v** (SystemVerilog lowering), **Verilator** (RTL linting), **Yosys + ABC** (synthesis & mapping), and external **ABC / Eqy** scripts (equivalence checking). **RustSys** replaces the entire front-end in a single clean-room Rust binary across **IHP SG13G2**, **SKY130A**, and **GF180MCU D**:
 
-- **1.03×–4.00× Faster Same-Host Synthesis vs. Live Yosys 0.71 + ABC (`0% GPU` / `100% CPU`)**: Measured head-to-head on the exact same Apple M6 Mac (`12` cores, `macOS 27.2.1 arm64`) on identical standard-cell libraries (`sg13g2_stdcell` and `sky130_fd_sc_hd`), `RustSys` synthesizes `ihp_aes_core` in **`0.98 s`** vs `3.90 s` (**`4.00×` faster**), `ihp_picorv32_top` in **`0.47 s`** vs `1.83 s` (**`3.88×` faster**), `ihp_sha256_core` in **`0.47 s`** vs `0.61 s` (**`1.29×` faster**), and `sky130_sha256_core` in **`0.60 s`** vs `0.62 s` (**`1.03×` faster**).
+- **1.08×–6.61× Faster Same-Host Synthesis vs. Live Yosys 0.71 + ABC (`0% GPU` / `100% CPU`, empirically audited)**: Measured head-to-head on the exact same Apple M6 Mac (`12` cores, `macOS 27.3 arm64`) on SHA-256-identical standard-cell libraries (`sg13g2_stdcell` and `sky130_fd_sc_hd`), `RustSys` synthesizes `ihp_aes_core` in **`0.60 s`** vs `3.99 s` (**`6.61×` faster**), `ihp_picorv32_top` in **`0.48 s`** vs `1.79 s` (**`3.74×` faster**), `ihp_sha256_core` in **`0.48 s`** vs `0.64 s` (**`1.34×` faster**), and `sky130_sha256_core` in **`0.58 s`** vs `0.63 s` (**`1.08×` faster**).
 - **Native SystemVerilog-2017 (Zero `sv2v`)**: Directly elaborates packages, `typedef struct packed`, `interface`/`modport`, interface & instance arrays, `generate for`, `defparam`, `inout`, and `case` pragmas — matching `sv2v + Yosys + ABC` on **12 / 12** SV-2017 feature suites.
 - **Macro-Aware Timing-Driven Synthesis (`--goal delay` + `opt-timing`)**: Supports opaque hard SRAM macro buses during timing-driven AIG optimization (IHP `8.5 ns`: WNS `-1.11 → +0.89 ns`, `104.1 → 131.5 MHz`; GF180 `65 ns`: `+2.02 → +3.56 ns`, `0` DRVs, ABC `&cec` proven).
 - **Built-In RTL Linter (`rustsys lint`) & Pure-Rust Formal LEC (`rustsys lec`)**: Catches **33 / 33** lint mutants in **4.88 ms** (`0` false positives, 8 Verilator-corroborated classes) and proves **24 / 24** 3-PDK equivalence checks matching ABC across **321 renamed** and **46 inverted** DFFs while catching **44 / 44** hostile mutants with concrete counterexamples.
-- **Automatic Hard-SRAM & RegFile Inference (`--infer-sram`)**: Detects behavioral synchronous memories in RTL and emits `RustSRAM` compiler manifests — cutting standard-cell count by **10×–1,822×** (`0 / 3,200` `iverilog` mismatches) and closing full SoC RTL-to-GDS with **81.1× fewer stdcells** and **127.7× lower VCD power**.
+- **Automatic Hard-SRAM & RegFile Inference (`--infer-sram`)**: Detects behavioral synchronous memories in RTL and emits `RustSRAM` compiler manifests — cutting standard-cell count by **10×–1,822×** (`0 / 3,200` `iverilog` mismatches) and closing full SoC RTL-to-GDS with **24.55×** fewer stdcells on `sv_sram_soc` and **81.1×** fewer stdcells / **127.7×** lower VCD power on `memory_top`.
 - **Exact RTL Interface Extraction (`rustsys inspect-interface`)**: Extracts resolved module port directions, packed vector ranges, signedness, and parameters directly from SystemVerilog-2017/Verilog RTL (verified across a `200` positive / `100` negative interface corpus), powering `RustSchem`'s live RTL symbol import and geometry-preserving re-sync (`112 ms` P95 warm sync).
 
 ---
@@ -36,15 +36,17 @@ All measurements come from live black-box comparisons against **Yosys 0.71**, **
 
 | Benchmark / Verification Gate (Apple M6) | RustSys | Reference (`Yosys 0.71+ABC` / `Verilator`) | Delta / Verdict | Compute / GPU |
 | --- | ---: | ---: | --- | :---: |
-| **`ihp_aes_core` synthesis** (`sg13g2_stdcell`) | **0.98 s** | `3.90 s` (Yosys 0.71+ABC) | **4.00× faster**, native `lec` PROVEN | **CPU (0% GPU)** |
-| **`ihp_picorv32_top` synthesis** (`sg13g2_stdcell`) | **0.47 s** | `1.83 s` (Yosys 0.71+ABC) | **3.88× faster**, Yosys post-PnR CEC PASS | **CPU (0% GPU)** |
-| **`ihp_sha256_core` / `sky130_sha256_core`** | **0.47 s** / **0.60 s** | `0.61 s` / `0.62 s` (Yosys 0.71+ABC) | **1.29× / 1.03× faster**, native `lec` PROVEN | **CPU (0% GPU)** |
+| **`ihp_aes_core` synthesis** (`sg13g2_stdcell`) | **0.60 s** | `3.99 s` (Yosys 0.71+ABC) | **6.61× faster**, native `lec` PROVEN | **CPU (0% GPU)** |
+| **`ihp_picorv32_top` synthesis** (`sg13g2_stdcell`) | **0.48 s** | `1.79 s` (Yosys 0.71+ABC) | **3.74× faster**, Yosys post-PnR CEC PASS¹ | **CPU (0% GPU)** |
+| **`ihp_sha256_core` / `sky130_sha256_core`** | **0.48 s** / **0.58 s** | `0.64 s` / `0.63 s` (Yosys 0.71+ABC) | **1.34× / 1.08× faster**, native `lec` PROVEN | **CPU (0% GPU)** |
 | **Macro-aware `--goal delay` + `opt-timing`** (IHP 8.5 ns) | **WNS `+0.89 ns` (`131.5 MHz`)** | Baseline `-1.11 ns` (`104.1 MHz`) | **0 DRVs, ABC `&cec` proven** | **CPU (0% GPU)** |
 | **Native SV-2017 (zero `sv2v`)** | **12 / 12** feature suites | `sv2v + Yosys + ABC` | **100% parity** | **CPU (0% GPU)** |
-| **Native RTL Lint (`rustsys lint`)** | **33 / 33 mutants** (`4.88 ms`) | `Verilator 5.054` (8 classes) | **0 false positives** | **CPU (0% GPU)** |
+| **Native RTL Lint (`rustsys lint`)** | **33 / 33 mutants** (`6.13 ms`) | `Verilator 5.054` (8 classes) | **0 false positives** | **CPU (0% GPU)** |
 | **Pure-Rust Formal LEC (`rustsys lec`)** | **24 / 24** proofs · **44 / 44** mut. | `ABC 1.01` (`321` ren. / `46` inv. FF) | **0 false proofs** | **CPU (0% GPU)** |
 | **Auto SRAM Inference (`--infer-sram`)** | **10 / 10** PDK cases | `iverilog` (`0/3,200` mismatches) | **10×–1,822× fewer stdcells** | **CPU (0% GPU)** |
-| **Priority-cut mapping (`K = 32`, opt-in GPU)** | **Bit-identical mapped netlist** | `1T` CPU baseline | **1.64× vs 1T** (`--device auto` keeps E2E on CPU) | **Opt-in Metal GPU** |
+| **Priority-cut mapping (`K = 32`, opt-in GPU)** | **Bit-identical mapped netlist** | `1T` CPU baseline | **Opt-in Metal (`--device auto` keeps E2E on CPU)** | **Opt-in Metal GPU** |
+
+¹ On `ihp_picorv32_top`, strict native `rustsys lec` reports `LEC004` on uninitialized `cpuregs` (`2,143/2,143` state bits, `0` CEX); `--assume-full-case --uninitialized-dont-care` and live Yosys post-PnR CEC both pass.
 
 ---
 

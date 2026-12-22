@@ -1,22 +1,21 @@
 # Understand the benchmarks
 
-All published RustSys benchmarks are measured **strictly on a single Apple M6 host** (`12` logical cores, `32 GiB` UMA, `macOS 27.2.1 arm64`, pinned LLVM `rustc 1.100.0`) against native Apple Silicon `arm64` **Yosys 0.71 + ABC** under the exact same standard-cell libraries, clock constraints, and thread budget (`12` threads). Earlier 4-vCPU Linux Xeon / Ibex / PULPissimo benchmark snapshots have been retired in favor of same-host Apple M6 receipts ([RustEDA Benchmarks](https://lab-emi.github.io/RustEDA/benchmarks/) · [Apple M6 Multi-Design Receipt](https://lab-emi.github.io/RustEDA/benchmarks/multi-design/)).
+All published RustSys benchmarks are measured **strictly on a single Apple M6 host** (`12` logical cores, `32 GiB` UMA, `macOS 27.3 arm64`, pinned LLVM `rustc 1.100.0`) against native Apple Silicon `arm64` **Yosys 0.71 + ABC** under SHA-256-identical standard-cell libraries, identical SDC constraints, and identical thread budget (`12` threads) via [`scripts/bench_m6_same_host.py`](https://github.com/lab-emi/RustEDA/blob/main/scripts/bench_m6_same_host.py) ([RustEDA Benchmarks](https://lab-emi.github.io/RustEDA/benchmarks/) · [Apple M6 Multi-Design Receipt](https://lab-emi.github.io/RustEDA/benchmarks/multi-design/)).
 
-**GPU disclosure**: All end-to-end RTL synthesis, `lint`, and SAT/IC3 `lec` stages run **100% on CPU (`0% GPU`)** under both `--device auto` and `--device cpu`. Priority-cut mapping (`K = 32`) also provides an opt-in Apple M6 Metal GPU path (`1.64×` vs 1T CPU, bit-identical netlist).
+**GPU disclosure**: All end-to-end RTL synthesis, `lint`, and SAT/IC3 `lec` stages run **100% on CPU (`0% GPU`, empirically verified per step)** under both `--device auto` and `--device cpu`. Priority-cut mapping (`K = 32` replication lanes) also provides an opt-in Apple M6 Metal GPU path producing bit-identical netlists.
 
-## Same-Host Apple M6 Multi-Design Synthesis (12T, 0% GPU)
+## Same-Host Apple M6 Multi-Design Synthesis (12T, 0% GPU, 2026-12-22)
 
-Head-to-head synthesis timings extracted from the 4-design same-host RTL-to-GDS benchmark (`RustSys` vs native `Yosys 0.71 + ABC`, zero `sv2v`, zero Python wrappers, identical PDK Liberty libraries):
+Head-to-head synthesis timings extracted from the 4-design same-host RTL-to-GDS benchmark (`RustSys` vs native `Yosys 0.71 + ABC`, zero `sv2v`, zero Python wrappers, SHA-256-identical PDK Liberty libraries):
 
 | Design (PDK / Library) | Compute / GPU | RustSys Wall | Native `Yosys 0.71 + ABC` Wall | Speedup | Post-Route Equivalence (`lec` / `Yosys CEC`) |
 | --- | --- | ---: | ---: | ---: | :---: |
-| **`ihp_aes_core`** (`ihp-sg13g2` / `sg13g2_stdcell`) | **CPU (0% GPU)** | **0.98 s** | `3.90 s` | **4.00×** | **PROVEN** (`0` mismatches) |
-| **`ihp_picorv32_top`** (`ihp-sg13g2` / `sg13g2_stdcell`) | **CPU (0% GPU)** | **0.47 s** | `1.83 s` | **3.88×** | **PROVEN** (`0` mismatches) |
-| **`ihp_sha256_core`** (`ihp-sg13g2` / `sg13g2_stdcell`) | **CPU (0% GPU)** | **0.47 s** | `0.61 s` | **1.29×** | **PROVEN** (`0` mismatches) |
-| **`sky130_sha256_core`** (`sky130A` / `sky130_fd_sc_hd`) | **CPU (0% GPU)** | **0.60 s** | `0.62 s` | **1.03×** | **PROVEN** (`0` mismatches) |
+| **`ihp_aes_core`** (`ihp-sg13g2` / `sg13g2_stdcell`) | **CPU (0% GPU)** | **0.60 s** | `3.99 s` | **6.61×** | **PROVEN** (`0` mismatches) |
+| **`ihp_picorv32_top`** (`ihp-sg13g2` / `sg13g2_stdcell`) | **CPU (0% GPU)** | **0.48 s** | `1.79 s` | **3.74×** | **Yosys CEC PASS** *(strict `LEC004` on uninit `cpuregs`)* |
+| **`ihp_sha256_core`** (`ihp-sg13g2` / `sg13g2_stdcell`) | **CPU (0% GPU)** | **0.48 s** | `0.64 s` | **1.34×** | **PROVEN** (`0` mismatches) |
+| **`sky130_sha256_core`** (`sky130A` / `sky130_fd_sc_hd`) | **CPU (0% GPU)** | **0.58 s** | `0.63 s` | **1.08×** | **PROVEN** (`0` mismatches) |
 
-- **Standalone ABC tech-map kernels**: On standalone technology-mapping workloads (`sha256_core`, `aes_core`), `RustSys` runs **13.9×–17.3× faster** than Yosys+ABC on the same Apple M6 host (`100% CPU / 0% GPU`).
-- **Honest QoR trade-off**: In full same-library RTL-to-GDS runs on Apple M6, `RustSys` + `RustROAD` delivers **`+8.8%` to `+39.0%` higher Fmax** (`OpenSTA 3.2.0` TT/SS) and **`0/0/0` DRVs** (vs `1,807` and `3,040` slew/cap DRVs on `picorv32` and `sky130_sha256` in native OpenROAD), while Yosys+ABC+OpenROAD currently produces **`4.1%–13.9%` smaller non-filler cell area**.
+- **Honest QoR trade-off**: In full same-library RTL-to-GDS runs on Apple M6, `RustSys` + `RustROAD` delivers **`+15.3%` to `+60.8%` higher matched-corner SS Fmax** (`OpenSTA 3.2.0`) and **`0/0/0` DRVs** across all 4 designs (vs `14–2,945` slew / `18–243` cap DRVs in native OpenROAD), while Yosys+ABC+OpenROAD currently produces **`3.7%–13.9%` smaller non-filler cell area**.
 
 ## Synthesis inside the flow
 

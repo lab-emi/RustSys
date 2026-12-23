@@ -48,20 +48,20 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | BLIF-REQ-0060 | docs/specs/blif/README.md | @common/crates/formats/rusteda-formats/src/blif/flatten.rs<br>@common/crates/formats/rusteda-formats/src/blif/mod.rs<br>@common/crates/formats/rusteda-formats/tests/blif_reader.rs<br>crates/verify/rustsys-check/src/blif.rs |
 | BLIF-REQ-0061 | docs/specs/blif/README.md | @common/crates/formats/rusteda-formats/src/blif/mod.rs<br>@common/crates/formats/rusteda-formats/tests/blif_reader.rs |
 | BLIF-REQ-0062 | docs/specs/blif/README.md | @common/crates/formats/rusteda-formats/src/blif/mod.rs<br>@common/crates/formats/rusteda-formats/tests/blif_reader.rs |
-| CHECK-REQ-0001 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/args.rs<br>crates/apps/rustsys-cli/src/lib.rs<br>crates/apps/rustsys-cli/src/proto/job.rs<br>crates/apps/rustsys-cli/src/proto/runners.rs<br>crates/apps/rustsys-cli/tests/check_status.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/rtl/mod.rs |
-| CHECK-REQ-0002 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/proto/job.rs<br>crates/apps/rustsys-cli/src/proto/runners.rs<br>crates/apps/rustsys-cli/tests/check_status.rs<br>crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/rtl/always.rs<br>crates/verify/rustsys-check/src/rtl/mod.rs<br>crates/verify/rustsys-check/tests/undecided.rs |
+| CHECK-REQ-0001 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/args.rs<br>crates/apps/rustsys-cli/src/lib.rs<br>crates/apps/rustsys-cli/src/proto/job.rs<br>crates/apps/rustsys-cli/src/proto/runners.rs<br>crates/apps/rustsys-cli/tests/check_status.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/rtl/mod.rs<br>crates/verify/rustsys-check/src/tests.rs |
+| CHECK-REQ-0002 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/proto/job.rs<br>crates/apps/rustsys-cli/src/proto/runners.rs<br>crates/apps/rustsys-cli/tests/check_status.rs<br>crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/rtl/always.rs<br>crates/verify/rustsys-check/src/rtl/mod.rs<br>crates/verify/rustsys-check/src/tests.rs<br>crates/verify/rustsys-check/tests/undecided.rs |
 | CHECK-REQ-0010 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/circ.rs<br>crates/verify/rustsys-check/src/rtl/mod.rs |
 | CHECK-REQ-0011 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/rtl/mod.rs |
 | CHECK-REQ-0012 | docs/specs/check/synth.md | crates/apps/rustsys-cli/tests/case_assumptions_random.rs<br>crates/apps/rustsys-cli/tests/synth_frontend.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/rtl/mod.rs<br>crates/verify/rustsys-check/src/rtl/proc.rs<br>crates/verify/rustsys-check/tests/rtl_patterns.rs |
 | CHECK-REQ-0013 | docs/specs/check/synth.md | crates/apps/rustsys-cli/tests/case_assumptions_random.rs<br>crates/apps/rustsys-cli/tests/synth_frontend.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/rtl/mod.rs<br>crates/verify/rustsys-check/src/rtl/proc.rs<br>crates/verify/rustsys-check/tests/rtl_patterns.rs |
 | CHECK-REQ-0014 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/proto/codes.rs<br>crates/verify/rustsys-check/src/rtl/proc.rs<br>crates/verify/rustsys-check/tests/rtl_rejected.rs |
-| CHECK-REQ-0020 | docs/specs/check/synth.md | crates/apps/rustsys-cli/tests/check_netlists.rs<br>crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/circ.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/netlist/cells.rs<br>crates/verify/rustsys-check/src/netlist/source.rs<br>crates/verify/rustsys-check/tests/unmodeled.rs |
-| CHECK-REQ-0021 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/attempt/export.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/netlist/cells.rs<br>crates/verify/rustsys-check/tests/observations.rs |
+| CHECK-REQ-0020 | docs/specs/check/synth.md | crates/apps/rustsys-cli/tests/check_netlists.rs<br>crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/circ.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/netlist/cells.rs<br>crates/verify/rustsys-check/src/netlist/declarations.rs<br>crates/verify/rustsys-check/src/netlist/source.rs<br>crates/verify/rustsys-check/tests/unmodeled.rs |
+| CHECK-REQ-0021 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/attempt/export.rs<br>crates/verify/rustsys-check/src/export_options.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/netlist/cells.rs<br>crates/verify/rustsys-check/tests/observations.rs<br>crates/verify/rustsys-check/tests/state_map.rs |
 | CHECK-REQ-0022 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/proto/job.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/liberty.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/netlist/connections.rs<br>crates/verify/rustsys-check/tests/correspondence.rs<br>crates/verify/rustsys-check/tests/unmodeled.rs |
-| CHECK-REQ-0023 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/proto/runners.rs<br>crates/apps/rustsys-cli/tests/check_status.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/liberty.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/netlist/cells.rs<br>crates/verify/rustsys-check/src/netlist/source.rs<br>crates/verify/rustsys-check/tests/unmodeled.rs |
+| CHECK-REQ-0023 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/proto/runners.rs<br>crates/apps/rustsys-cli/tests/check_status.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/liberty.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/netlist/cells.rs<br>crates/verify/rustsys-check/src/netlist/declarations.rs<br>crates/verify/rustsys-check/src/netlist/source.rs<br>crates/verify/rustsys-check/tests/unmodeled.rs |
 | CHECK-REQ-0030 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/tests/correspondence.rs |
 | CHECK-REQ-0031 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/corr.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/tests/correspondence.rs<br>crates/verify/rustsys-check/tests/frozen.rs<br>crates/verify/rustsys-check/tests/ordinal_names.rs |
-| CHECK-REQ-0032 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/corr.rs<br>crates/verify/rustsys-check/src/discover.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/tests/correspondence.rs<br>crates/verify/rustsys-check/tests/discovery_support.rs<br>crates/verify/rustsys-check/tests/undecided.rs |
+| CHECK-REQ-0032 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/corr.rs<br>crates/verify/rustsys-check/src/discover.rs<br>crates/verify/rustsys-check/src/discover/export.rs<br>crates/verify/rustsys-check/src/discover/propose.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/tests/correspondence.rs<br>crates/verify/rustsys-check/tests/discovery_support.rs<br>crates/verify/rustsys-check/tests/undecided.rs |
 | CHECK-REQ-0040 | docs/specs/check/synth.md | crates/apps/rustsys-cli/tests/check_obligations.rs<br>crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/discover.rs |
 | CHECK-REQ-0041 | docs/specs/check/synth.md | crates/apps/rustsys-cli/tests/check_obligations.rs<br>crates/verify/rustsys-check/src/attempt.rs |
 | CHECK-REQ-0042 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/prove.rs<br>crates/verify/rustsys-check/src/sat.rs |
@@ -70,14 +70,14 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | CHECK-REQ-0045 | docs/specs/check/synth.md | crates/apps/rustsys-cli/tests/check_seqsim.rs<br>crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/seqsim.rs |
 | CHECK-REQ-0046 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/sweep.rs |
 | CHECK-REQ-0047 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/rtl/word.rs<br>crates/verify/rustsys-check/tests/rtl_arith.rs |
-| CHECK-REQ-0048 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/corr.rs<br>crates/verify/rustsys-check/tests/correspondence.rs |
+| CHECK-REQ-0048 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/corr.rs<br>crates/verify/rustsys-check/src/discover/encode.rs<br>crates/verify/rustsys-check/tests/correspondence.rs |
 | CHECK-REQ-0049 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/corr.rs<br>crates/verify/rustsys-check/tests/correspondence.rs |
 | CHECK-REQ-0050 | docs/specs/check/synth.md | crates/apps/rustsys-cli/tests/check_status.rs<br>crates/verify/rustsys-check/src/corr.rs<br>crates/verify/rustsys-check/src/discover.rs |
 | CHECK-REQ-0051 | docs/specs/check/synth.md | crates/verify/rustsys-check/tests/unreset_sharing.rs |
 | CHECK-REQ-0060 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/lib.rs |
 | CHECK-REQ-0070 | docs/specs/check/synth.md | crates/apps/rustsys-cli/tests/defects.rs<br>crates/verify/rustsys-check/tests/correspondence.rs<br>crates/verify/rustsys-defects/src/lib.rs |
 | CHECK-REQ-0080 | docs/specs/check/synth.md | crates/verify/rustsys-check/src/attempt.rs<br>crates/verify/rustsys-check/src/lib.rs |
-| CHECK-REQ-0081 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/proto/text.rs<br>crates/apps/rustsys-cli/tests/check_status.rs<br>crates/verify/rustsys-check/src/lib.rs |
+| CHECK-REQ-0081 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/proto/text.rs<br>crates/apps/rustsys-cli/tests/check_status.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/tests.rs |
 | CHECK-REQ-0082 | docs/specs/check/synth.md | crates/apps/rustsys-cli/tests/cli_contract.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/netlist/cells.rs |
 | CHECK-REQ-0085 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/proto/load.rs<br>crates/verify/rustsys-check/src/lib.rs |
 | CHECK-REQ-0100 | docs/specs/check/synth.md | crates/apps/rustsys-cli/src/proto/codes.rs<br>crates/apps/rustsys-cli/tests/netlist_sources.rs<br>crates/verify/rustsys-check/src/lib.rs<br>crates/verify/rustsys-check/src/sources.rs<br>crates/verify/rustsys-check/tests/sources.rs |
@@ -123,7 +123,7 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | CLI-REQ-0222 | docs/specs/cli/README.md | crates/apps/rustsys-cli/src/args.rs<br>crates/apps/rustsys-cli/src/proto/job.rs<br>crates/apps/rustsys-cli/tests/netlist_sources.rs |
 | CLI-REQ-0223 | docs/specs/cli/README.md | crates/apps/rustsys-cli/src/proto/argv.rs<br>crates/apps/rustsys-cli/src/proto/exec.rs<br>crates/apps/rustsys-cli/tests/netlist_sources.rs |
 | CLI-REQ-0224 | docs/specs/cli/README.md | crates/apps/rustsys-cli/src/ws/check.rs<br>crates/apps/rustsys-cli/src/ws/synth.rs<br>crates/apps/rustsys-cli/tests/netlist_sources.rs |
-| COMPUTE-REQ-0001 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cuda.rs<br>@common/crates/core/rusteda-compute/src/cut/cuda.rs<br>@common/crates/core/rusteda-compute/src/lib.rs |
+| COMPUTE-REQ-0001 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cuda.rs<br>@common/crates/core/rusteda-compute/src/cut/cuda.rs<br>@common/crates/core/rusteda-compute/src/lib.rs<br>@common/crates/core/rusteda-compute/src/metal.rs |
 | COMPUTE-REQ-0002 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cuda.rs<br>@common/crates/core/rusteda-compute/src/cut/cuda.rs<br>@common/crates/core/rusteda-compute/src/lib.rs |
 | COMPUTE-REQ-0003 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/lib.rs<br>@common/crates/core/rusteda-compute/src/timing/mod.rs<br>crates/engines/rustsys/src/lib.rs |
 | COMPUTE-REQ-0004 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cuda.rs<br>@common/crates/core/rusteda-compute/src/cut/mod.rs<br>@common/crates/core/rusteda-compute/src/cut/tests.rs<br>@common/crates/core/rusteda-compute/src/lib.rs<br>@common/crates/core/rusteda-compute/src/timing/cuda.rs |
@@ -152,7 +152,7 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | COMPUTE-REQ-0101 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cut/mod.rs<br>@common/crates/core/rusteda-compute/src/cut/tests.rs<br>@common/crates/core/rusteda-compute/src/lib.rs |
 | COMPUTE-REQ-0102 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cut/cuda.rs<br>@common/crates/core/rusteda-compute/src/cut/mod.rs |
 | COMPUTE-REQ-0103 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cut/mod.rs<br>@common/crates/core/rusteda-compute/src/cut/pack.rs |
-| COMPUTE-REQ-0104 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cut/mod.rs<br>@common/crates/core/rusteda-compute/src/cut/tests.rs |
+| COMPUTE-REQ-0104 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cut/metal.rs<br>@common/crates/core/rusteda-compute/src/cut/mod.rs<br>@common/crates/core/rusteda-compute/src/cut/tests.rs |
 | COMPUTE-REQ-0105 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cut/cpu.rs<br>@common/crates/core/rusteda-compute/src/cut/mod.rs<br>@common/crates/core/rusteda-compute/src/cut/tests.rs |
 | COMPUTE-REQ-0106 | docs/specs/compute/README.md | @common/crates/core/rusteda-compute/src/cut/cuda.rs<br>@common/crates/core/rusteda-compute/src/cut/mod.rs<br>@common/crates/core/rusteda-compute/src/cut/tests.rs<br>@common/crates/core/rusteda-compute/src/lib.rs |
 | CORE-REQ-0100 | docs/specs/core/netlist.md | @common/crates/core/rusteda-core/src/symbol.rs |
@@ -282,6 +282,11 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | RCLI-REQ-0022 | docs/specs/rusteda-cli/README.md | @common/crates/apps/rusteda-cli/src/import_logic.rs<br>@common/crates/apps/rusteda-cli/src/import_rtl.rs<br>@common/crates/apps/rusteda-cli/tests/import_logic.rs<br>crates/apps/rusteda-cli/tests/import_logic.rs<br>crates/apps/rustsys-cli/src/ws/mod.rs<br>crates/apps/rustsys-cli/tests/netlist_sources.rs |
 | RCLI-REQ-0023 | docs/specs/rusteda-cli/README.md | @common/crates/apps/rusteda-cli/src/query.rs<br>@common/crates/apps/rusteda-cli/tests/show_drv.rs<br>crates/apps/rusteda-cli/tests/show_drv.rs |
 | RCLI-REQ-0024 | docs/specs/rusteda-cli/README.md | @common/crates/apps/rusteda-cli/src/import.rs<br>@common/crates/apps/rusteda-cli/src/import_netlist.rs<br>@common/crates/apps/rusteda-cli/src/lib.rs<br>@common/crates/apps/rusteda-cli/tests/import_netlist.rs<br>crates/apps/rusteda-cli/tests/import_netlist.rs |
+| RCLI-REQ-0025 | docs/specs/rusteda-cli/README.md | @common/crates/apps/rusteda-cli/src/import.rs<br>@common/crates/apps/rusteda-cli/src/import_lib.rs<br>@common/crates/apps/rusteda-cli/src/lib.rs<br>@common/crates/apps/rusteda-cli/tests/import_lib_cache.rs<br>@common/crates/core/rusteda-workspace/src/cache.rs |
+| RCLI-REQ-0026 | docs/specs/rusteda-cli/README.md | @common/crates/apps/rusteda-cli/src/estimate.rs<br>@common/crates/apps/rusteda-cli/src/lib.rs<br>@common/crates/apps/rusteda-cli/tests/estimate_spef.rs |
+| RCLI-REQ-0027 | docs/specs/rusteda-cli/README.md | @common/crates/apps/rusteda-cli/src/flow/eco.rs<br>@common/crates/apps/rusteda-cli/src/flow/mod.rs<br>@common/crates/apps/rusteda-cli/src/lib.rs<br>@common/crates/apps/rusteda-cli/tests/frontend_flow.rs |
+| RCLI-REQ-0028 | docs/specs/rusteda-cli/README.md | @common/crates/apps/rusteda-cli/src/flow/helpers.rs<br>@common/crates/apps/rusteda-cli/src/flow/mod.rs<br>@common/crates/apps/rusteda-cli/tests/frontend_flow.rs |
+| RCLI-REQ-0029 | docs/specs/rusteda-cli/README.md | @common/crates/apps/rusteda-cli/src/flow/helpers.rs<br>@common/crates/apps/rusteda-cli/src/flow/profile.rs<br>@common/crates/apps/rusteda-cli/tests/frontend_flow.rs |
 | RCLI-REQ-0070 | docs/specs/rusteda-cli/spef.md | @common/crates/apps/rusteda-cli/src/import_spef.rs<br>@common/crates/apps/rusteda-cli/tests/import_spef.rs<br>crates/apps/rusteda-cli/tests/import_spef.rs |
 | RCLI-REQ-0071 | docs/specs/rusteda-cli/spef.md | @common/crates/apps/rusteda-cli/src/import_spef.rs<br>@common/crates/formats/rusteda-formats/src/spef/tests.rs |
 | RCLI-REQ-0072 | docs/specs/rusteda-cli/spef.md | @common/crates/apps/rusteda-cli/src/import_spef.rs<br>@common/crates/formats/rusteda-formats/src/spef/tests.rs |
@@ -360,7 +365,7 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | SYNTH-REQ-0123 | docs/specs/synth/frontend.md | crates/engines/rustsys/src/elab/hier.rs<br>crates/engines/rustsys/src/elab/mod.rs<br>crates/engines/rustsys/src/elab/module.rs<br>crates/engines/rustsys/tests/elab_semantics.rs |
 | SYNTH-REQ-0124 | docs/specs/synth/frontend.md | crates/apps/rustsys-cli/tests/synth_frontend.rs<br>crates/engines/rustsys/src/elab/module.rs |
 | SYNTH-REQ-0125 | docs/specs/synth/frontend.md | crates/engines/rustsys/src/elab/module.rs |
-| SYNTH-REQ-0126 | docs/specs/synth/frontend.md | crates/engines/rustsys/src/elab/hier.rs<br>crates/engines/rustsys/src/elab/module.rs<br>crates/engines/rustsys/tests/opaque_macro.rs |
+| SYNTH-REQ-0126 | docs/specs/synth/frontend.md | crates/engines/rustsys/src/elab/module.rs<br>crates/engines/rustsys/tests/opaque_macro.rs |
 | SYNTH-REQ-0130 | docs/specs/synth/frontend.md | crates/engines/rustsys/src/elab/module.rs<br>crates/engines/rustsys/src/elab/stmt.rs |
 | SYNTH-REQ-0131 | docs/specs/synth/frontend.md | crates/apps/rustsys-cli/tests/synth_frontend.rs<br>crates/engines/rustsys/src/elab/module.rs<br>crates/engines/rustsys/src/elab/pattern.rs |
 | SYNTH-REQ-0132 | docs/specs/synth/frontend.md | crates/engines/rustsys/src/elab/call.rs<br>crates/engines/rustsys/src/elab/mod.rs<br>crates/engines/rustsys/src/elab/module.rs<br>crates/engines/rustsys/src/elab/process.rs<br>crates/engines/rustsys/tests/elab_semantics.rs |
@@ -412,7 +417,7 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | SYNTH-REQ-0408 | docs/specs/synth/optimization.md | crates/engines/rustsys/tests/passes.rs |
 | SYNTH-REQ-0410 | docs/specs/synth/optimization.md | crates/engines/rustsys/tests/passes.rs |
 | SYNTH-REQ-0411 | docs/specs/synth/optimization.md | crates/engines/rustsys/src/opt/balance.rs<br>crates/engines/rustsys/src/opt/factor.rs<br>crates/engines/rustsys/src/opt/lib4.rs<br>crates/engines/rustsys/src/opt/merge.rs<br>crates/engines/rustsys/src/opt/refactor.rs<br>crates/engines/rustsys/src/opt/resub.rs<br>crates/engines/rustsys/src/opt/rewrite.rs<br>crates/engines/rustsys/tests/balance.rs<br>crates/engines/rustsys/tests/passes.rs |
-| SYNTH-REQ-0412 | docs/specs/synth/optimization.md | crates/apps/rustsys-cli/src/proto/job.rs<br>crates/engines/rustsys/src/lib.rs<br>crates/engines/rustsys/tests/map_consistency.rs |
+| SYNTH-REQ-0412 | docs/specs/synth/optimization.md | crates/apps/rustsys-cli/src/proto/job.rs<br>crates/engines/rustsys/src/effort.rs<br>crates/engines/rustsys/src/lib.rs<br>crates/engines/rustsys/tests/map_consistency.rs |
 | SYNTH-REQ-0413 | docs/specs/synth/optimization.md | crates/apps/rustsys-cli/tests/synth_frontend.rs |
 | SYNTH-REQ-0414 | docs/specs/synth/optimization.md | crates/engines/rustsys/src/opt/muxdecode.rs<br>crates/engines/rustsys/tests/passes.rs |
 | SYNTH-REQ-0415 | docs/specs/synth/optimization.md | crates/engines/rustsys/src/opt/refactor.rs |
@@ -423,7 +428,7 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | SYNTH-REQ-0501 | docs/specs/synth/mapping.md | crates/engines/rustsys/src/map/library.rs<br>crates/engines/rustsys/tests/map_consistency.rs<br>xtask/src/pdk/scan.rs |
 | SYNTH-REQ-0502 | docs/specs/synth/mapping.md | crates/engines/rustsys/src/map/library.rs |
 | SYNTH-REQ-0510 | docs/specs/synth/mapping.md | crates/engines/rustsys/src/covers.rs<br>crates/engines/rustsys/src/map/cuts.rs<br>crates/engines/rustsys/src/map/mapper.rs |
-| SYNTH-REQ-0511 | docs/specs/synth/mapping.md | crates/engines/rustsys/src/lib.rs<br>crates/engines/rustsys/src/map/mapper.rs<br>crates/engines/rustsys/tests/map_consistency.rs |
+| SYNTH-REQ-0511 | docs/specs/synth/mapping.md | crates/engines/rustsys/src/map/mapper.rs<br>crates/engines/rustsys/tests/map_consistency.rs |
 | SYNTH-REQ-0512 | docs/specs/synth/mapping.md | crates/apps/rustsys-cli/src/proto/job.rs<br>crates/engines/rustsys/src/lib.rs<br>crates/engines/rustsys/src/map/area.rs<br>crates/engines/rustsys/src/map/compute.rs<br>crates/engines/rustsys/src/map/mapper.rs<br>crates/engines/rustsys/src/map/tests.rs |
 | SYNTH-REQ-0513 | docs/specs/synth/mapping.md | crates/engines/rustsys/src/estimate.rs<br>crates/engines/rustsys/src/map/library.rs<br>crates/engines/rustsys/src/map/mapper.rs<br>crates/engines/rustsys/tests/netlist_estimate.rs |
 | SYNTH-REQ-0514 | docs/specs/synth/mapping.md | crates/engines/rustsys/src/estimate.rs<br>crates/engines/rustsys/src/map/library.rs<br>crates/engines/rustsys/src/map/mapper.rs |
@@ -474,7 +479,7 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | SYNTH-REQ-0565 | docs/specs/synth/electrical.md | crates/apps/rustsys-cli/src/ws/opt.rs<br>crates/engines/rustsys/src/estimate.rs<br>crates/engines/rustsys/tests/netlist_estimate.rs |
 | SYNTH-REQ-0601 | docs/specs/synth/netlist.md | crates/engines/rustsys/src/emit.rs<br>crates/engines/rustsys/tests/enabled_seq.rs<br>crates/engines/rustsys/tests/map_consistency.rs<br>xtask/src/pdk/scan.rs |
 | SYNTH-REQ-0602 | docs/specs/synth/netlist.md | crates/engines/rustsys/src/elab/module.rs<br>crates/engines/rustsys/src/elab/resolve.rs<br>crates/engines/rustsys/src/emit.rs |
-| SYNTH-REQ-0603 | docs/specs/synth/netlist.md | crates/engines/rustsys/src/elab/mod.rs<br>crates/engines/rustsys/src/elab/resolve.rs<br>crates/engines/rustsys/src/elab/types.rs<br>crates/engines/rustsys/src/emit.rs<br>crates/engines/rustsys/tests/elab_semantics.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/rtl/mod.rs |
+| SYNTH-REQ-0603 | docs/specs/synth/netlist.md | crates/engines/rustsys/src/elab/mod.rs<br>crates/engines/rustsys/src/elab/resolve.rs<br>crates/engines/rustsys/src/elab/types.rs<br>crates/engines/rustsys/src/emit.rs<br>crates/engines/rustsys/tests/elab_semantics.rs<br>crates/verify/rustsys-check/src/alias.rs<br>crates/verify/rustsys-check/src/netlist.rs<br>crates/verify/rustsys-check/src/rtl/mod.rs |
 | SYNTH-REQ-0604 | docs/specs/synth/netlist.md | crates/engines/rustsys/src/emit.rs |
 | SYNTH-REQ-0605 | docs/specs/synth/netlist.md | crates/apps/rustsys-cli/tests/synth_frontend.rs<br>crates/engines/rustsys/src/emit.rs |
 | SYNTH-REQ-0606 | docs/specs/synth/netlist.md | crates/engines/rustsys/src/emit.rs |
@@ -486,7 +491,7 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | SYNTH-REQ-0706 | docs/specs/synth/cli.md | crates/apps/rustsys-cli/tests/cli_contract.rs |
 | SYNTH-REQ-0707 | docs/specs/synth/cli.md | crates/apps/rustsys-cli/tests/cli_contract.rs<br>crates/engines/rustsys/src/emit.rs<br>crates/engines/rustsys/src/lib.rs<br>crates/engines/rustsys/tests/job_hooks.rs |
 | SYNTH-REQ-0708 | docs/specs/synth/cli.md | crates/engines/rustsys/src/lib.rs |
-| SYNTH-REQ-0710 | docs/specs/synth/cli.md | crates/engines/rustsys/src/lib.rs<br>crates/engines/rustsys/src/map/mapper.rs<br>crates/engines/rustsys/src/view.rs<br>crates/engines/rustsys/tests/job_hooks.rs |
+| SYNTH-REQ-0710 | docs/specs/synth/cli.md | crates/engines/rustsys/src/effort.rs<br>crates/engines/rustsys/src/lib.rs<br>crates/engines/rustsys/src/map/mapper.rs<br>crates/engines/rustsys/src/view.rs<br>crates/engines/rustsys/tests/job_hooks.rs |
 | SYNTH-REQ-0711 | docs/specs/synth/cli.md | crates/engines/rustsys/src/map/compute.rs |
 | SYNTH-REQ-0801 | docs/specs/synth/verification.md | crates/apps/rustsys-cli/tests/corpus.rs<br>xtask/src/pdk/run.rs |
 | SYNTH-REQ-0802 | docs/specs/synth/verification.md | crates/apps/rustsys-cli/tests/corpus.rs<br>crates/apps/rustsys-cli/tests/defects.rs<br>crates/apps/rustsys-cli/tests/known_answer.rs<br>crates/apps/rustsys-cli/tests/metamorphic.rs<br>crates/apps/rustsys-cli/tests/random.rs<br>crates/verify/rustsys-fixtures/src/random.rs<br>crates/verify/rustsys-fixtures/src/rtl.rs |
@@ -646,10 +651,10 @@ more than 200 IDs is not expanded: only its first number counts as cited.
 | JOB | 7 | 0 |
 | LIBERTY | 49 | 0 |
 | PROTO | 22 | 0 |
-| RCLI | 30 | 0 |
+| RCLI | 35 | 0 |
 | SDC | 57 | 0 |
 | SYNTH | 160 | 0 |
 | VERILOG | 28 | 0 |
 | WS | 100 | 0 |
 
-623 requirements, 0 without a citing test or source.
+628 requirements, 0 without a citing test or source.

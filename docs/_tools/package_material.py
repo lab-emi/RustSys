@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-# SPDX-FileCopyrightText: 2026 RustEDA contributors
+# SPDX-FileCopyrightText: 2026 RustSys contributors
 """Verify the reviewed Material assets and include the notices with the static export."""
 
 import argparse

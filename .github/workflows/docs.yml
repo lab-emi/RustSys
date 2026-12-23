@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'README.md'
+      - 'LICENSE'
+      - 'NOTICE'
       - 'docs/**'
       - 'docs/_tools/**'
       - 'docs/mkdocs.yml'
@@ -13,6 +15,8 @@ on:
     branches: [main]
     paths:
       - 'README.md'
+      - 'LICENSE'
+      - 'NOTICE'
       - 'docs/**'
       - 'docs/_tools/**'
       - 'docs/mkdocs.yml'
@@ -51,6 +55,7 @@ jobs:
           stage=$(mktemp -d)
           timeout 60s python docs/_tools/pre_build.py "$stage"
           /usr/bin/time -v timeout 180s python -m mkdocs build --strict -f "$stage/mkdocs.yml" --site-dir "$PWD/.work/docs-site"
+          timeout 60s python docs/_tools/package_material.py .work/docs-site
           timeout 60s python docs/_tools/check_site.py .work/docs-site
       - uses: actions/upload-artifact@v4
         with:

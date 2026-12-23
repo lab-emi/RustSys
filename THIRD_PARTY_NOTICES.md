@@ -27,3 +27,12 @@ pins [ETH Zürich's EZ130 8T v1.1](https://iip.ethz.ch/ez-library/ihp130-8t.html
 [An Open-Source Standard-Cell Library for IHP 130 nm Developed by Students](https://arxiv.org/abs/2609.29965),
 2026. Other evidence archives remain outside downloadable releases until
 all embedded inputs and transformations have been reviewed.
+
+## Documentation site
+
+The standalone Material site includes [browser dependency notices](docs/_tools/site-notices.txt).
+Run `python3 docs/_tools/package_material.py .work/docs-site` after a
+fresh strict build and before sharing the export. This checks the
+reviewed theme files, removes unused search languages and the unused
+favicon, and includes `license.txt`, `notice.txt` and `site-notices.txt`.
+Keep all three files with a copy of the site.

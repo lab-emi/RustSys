@@ -13,6 +13,7 @@ exclude_docs: |
   /requirements.in
   /requirements.txt
   /_tools/
+  /brand/requirements.txt
 strict: true
 
 theme:

@@ -33,6 +33,7 @@ locks their transitive dependencies. Refresh the lock deliberately with
 stage=$(mktemp -d)
 .work/docs-venv/bin/python docs/_tools/pre_build.py "$stage"
 .work/docs-venv/bin/python -m mkdocs build --strict -f "$stage/mkdocs.yml" --site-dir "$PWD/.work/docs-site"
+.work/docs-venv/bin/python docs/_tools/package_material.py .work/docs-site
 .work/docs-venv/bin/python docs/_tools/check_site.py .work/docs-site
 ```
 

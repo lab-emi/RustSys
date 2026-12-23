@@ -1,0 +1,44 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Make inline links visible without distinguishing their color. */
+.md-typeset a:not(.md-button, .headerlink, .md-clipboard, .md-content__button),
+.md-copyright a {
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+.md-copyright, .md-copyright a { color: #d3dae0 !important; }
+:is(a, button, input, select, [tabindex]):focus-visible {
+  outline: 3px solid var(--md-typeset-a-color) !important;
+  outline-offset: 3px;
+  scroll-margin-block: 6rem;
+}
+:is(.md-header, .md-tabs, .md-footer) :focus-visible { outline-color: #ffbc82 !important; }
+.md-header .eda-menu { display: none; }
+@media (max-width: 76.234375em) {
+  .md-header .eda-menu { display: block; }
+  #__drawer:not(:checked) ~ .md-container .md-sidebar--primary { visibility: hidden; }
+}
+
+/* Scroll the viewport, keeping all table columns available to the reader. */
+.md-typeset .md-typeset__table { display: block; max-width: 100%; overflow-x: auto; }
+.md-typeset .md-typeset__table:focus-visible { outline-offset: -3px; }
+.md-typeset table:not([class]) { display: table; width: 100%; }
+
+/* Retain syntax distinctions on the light code background. */
+[data-md-color-scheme="default"] .highlight {
+  --md-code-hl-constant-color: #54439c;
+  --md-code-hl-keyword-color: #23549b;
+  --md-code-hl-function-color: #87358f;
+  --md-code-hl-special-color: #a71a4d;
+  --md-code-hl-number-color: #a72929;
+  --md-code-hl-string-color: #155e3c;
+  --md-code-hl-comment-color: #535963;
+  --md-code-hl-variable-color: #414f60;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
